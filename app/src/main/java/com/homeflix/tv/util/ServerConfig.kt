@@ -81,22 +81,43 @@ object ServerConfig {
 
     /**
      * Boot-time probe: quick reachability check against the LAN server; any
-     * HTTP response counts as reachable. Falls back to the domain otherwise.
-     * Call from Application.onCreate on a background thread.
+     * HTTP response counts as reachable. When it doesn't answer and a
+     * [context] is given, looks for a HomeFlix server on the network
+     * ([ServerDiscovery]) and saves the first one that answers. Falls back to
+     * the domain otherwise. Call from Application.onCreate on a background thread.
      */
-    fun probe() {
+    fun probe(context: android.content.Context? = null) {
+        if (reachable(LOCAL)) {
+            activate(LOCAL)
+            return
+        }
+        if (context != null) {
+            val found = ServerDiscovery.discover().firstOrNull { reachable(it.apiBase) }
+            if (found != null) {
+                Log.i("ServerConfig", "LAN server unreachable, found ${found.name} at ${found.apiBase}")
+                setLocal(context, found.apiBase)
+                return
+            }
+        }
+        Log.i("ServerConfig", "LAN server unreachable, using domain fallback")
+        activate(REMOTE)
+    }
+
+    /** True when [base] answers HTTP at all within 2.5 s. Blocking. */
+    fun reachable(base: String): Boolean {
         val client = Http.shared.newBuilder()
             .connectTimeout(2500, TimeUnit.MILLISECONDS)
             .readTimeout(2500, TimeUnit.MILLISECONDS)
             .build()
-        try {
+        return try {
             client.newCall(
-                Request.Builder().url("$LOCAL/genres").head().build()
-            ).execute().use { /* reachable - keep LOCAL */ }
-            activate(LOCAL)
+                Request.Builder().url("$base/genres").head().build()
+            ).execute().use { /* any HTTP answer counts */ }
+            true
         } catch (e: IOException) {
-            Log.i("ServerConfig", "LAN server unreachable, using domain fallback")
-            activate(REMOTE)
+            false
+        } catch (e: IllegalArgumentException) {
+            false // not a usable URL
         }
     }
 }
