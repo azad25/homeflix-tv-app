@@ -181,7 +181,7 @@ class PreviewPlayer @Inject constructor(
         if ((key == _activeKey.value && url == currentUrl) || (key == pendingKey && url == pendingUrl)) return
         requestJob?.cancel()
         stopInternal()
-        if (!started || url.isNullOrBlank() || url in failedUrls) return
+        if (!started || suspended || url.isNullOrBlank() || url in failedUrls) return
         pendingKey = key
         pendingUrl = url
         _endedKey.value = null
@@ -233,7 +233,7 @@ class PreviewPlayer @Inject constructor(
     fun prefetch(urls: List<String>) {
         prefetchJob?.cancel()
         val targets = urls.filter { it.isNotBlank() && it !in failedUrls }.take(3)
-        if (targets.isEmpty() || !started) return
+        if (targets.isEmpty() || !started || suspended) return
         prefetchJob = scope.launch(Dispatchers.IO) {
             delay(600)
             for (u in targets) {
@@ -279,6 +279,22 @@ class PreviewPlayer @Inject constructor(
             started = false
             hardStop()
         }
+    }
+
+    /** True while the screen saver shows: no previews start underneath it. */
+    @Volatile private var suspended = false
+
+    /** The screen saver is starting: free the decoder for it and start nothing until it ends. */
+    fun suspendForScreensaver() {
+        suspended = true
+        hardStop()
+    }
+
+    /** The screen saver ended: the focused hero or tile asks for its clip again. */
+    fun resumeAfterScreensaver() {
+        if (!suspended) return
+        suspended = false
+        if (started) _epoch.value = _epoch.value + 1
     }
 
     /** System is short on memory: drop the decoder and buffers now; they come back on demand. */

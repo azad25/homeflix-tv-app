@@ -27,14 +27,18 @@ class MainActivity : ComponentActivity() {
     @Inject lateinit var castController: com.homeflix.tv.cast.CastController
     @Inject lateinit var updater: com.homeflix.tv.update.AppUpdater
     @Inject lateinit var seriesPreviews: com.homeflix.tv.core.SeriesPreviews
+    @Inject lateinit var screensaver: com.homeflix.tv.screensaver.ScreensaverController
+    @Inject lateinit var screensaverSlides: com.homeflix.tv.screensaver.ScreensaverRepository
 
     override fun onStart() {
         super.onStart()
         updater.onForeground()
+        screensaver.onForeground(true)
     }
 
     override fun onStop() {
         super.onStop()
+        screensaver.onForeground(false)
         // You may have just watched something: refresh HomeFlix's home-screen row.
         com.homeflix.tv.launcher.HomeScreenSync.refreshSoon(this)
     }
@@ -46,6 +50,8 @@ class MainActivity : ComponentActivity() {
      * all see the same thing.
      */
     override fun dispatchKeyEvent(event: android.view.KeyEvent): Boolean {
+        // Any key ends the screen saver, and that key does nothing else.
+        if (screensaver.onKeyEvent(event.keyCode, event.action)) return true
         if (event.keyCode == android.view.KeyEvent.KEYCODE_ESCAPE) {
             val back = android.view.KeyEvent(
                 event.downTime, event.eventTime, event.action, android.view.KeyEvent.KEYCODE_BACK,
@@ -56,9 +62,24 @@ class MainActivity : ComponentActivity() {
         return super.dispatchKeyEvent(event)
     }
 
+    override fun dispatchGenericMotionEvent(ev: android.view.MotionEvent): Boolean {
+        screensaver.onUserActivity()
+        return super.dispatchGenericMotionEvent(ev)
+    }
+
+    override fun dispatchTouchEvent(ev: android.view.MotionEvent): Boolean {
+        if (ev.actionMasked == android.view.MotionEvent.ACTION_DOWN && screensaver.showing.value) {
+            screensaver.hide()
+            return true
+        }
+        screensaver.onUserActivity()
+        return super.dispatchTouchEvent(ev)
+    }
+
     override fun onNewIntent(intent: android.content.Intent) {
         super.onNewIntent(intent)
         setIntent(intent)
+        screensaver.hide() // opened from a card on the TV home screen: show what was picked
         com.homeflix.tv.launcher.DeepLinks.offer(intent) // a card on the TV home screen
     }
 
@@ -73,7 +94,8 @@ class MainActivity : ComponentActivity() {
             val base = LocalDensity.current
             CompositionLocalProvider(
                 LocalDensity provides Density(density = base.density, fontScale = 1f),
-                com.homeflix.tv.core.LocalSeriesPreviews provides seriesPreviews
+                com.homeflix.tv.core.LocalSeriesPreviews provides seriesPreviews,
+                com.homeflix.tv.screensaver.LocalScreensaver provides screensaver
             ) {
                 HomeFlixTVTheme {
                     // Lists that follow focus on their own glide smoothly; browse rows
@@ -81,6 +103,8 @@ class MainActivity : ComponentActivity() {
                     com.homeflix.tv.presentation.ui.SmoothFocusScroll {
                         Box(Modifier.fillMaxSize().background(Tv.Background)) {
                             HomeFlixNavigation(previewPlayer = previewPlayer, castController = castController, updater = updater)
+                            // Over everything: trailers and new arrivals when the TV sits idle.
+                            com.homeflix.tv.screensaver.ScreensaverOverlay(screensaver, screensaverSlides, previewPlayer)
                         }
                     }
                 }

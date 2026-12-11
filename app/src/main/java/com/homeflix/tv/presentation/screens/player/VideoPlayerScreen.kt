@@ -150,6 +150,18 @@ fun VideoPlayerScreen(
         onDispose { owner.lifecycle.removeObserver(obs) }
     }
 
+    // Screen saver: never while the movie plays. Left paused, it may start; the
+    // movie then gives up its decoder (as for the Home button) and gets it back,
+    // still paused at the same spot, when the screen saver ends.
+    com.homeflix.tv.screensaver.BlockScreensaver("player", active = ui.playWhenReady)
+    val saver = com.homeflix.tv.screensaver.LocalScreensaver.current
+    val saverShowing by (saver?.showing ?: remember { kotlinx.coroutines.flow.MutableStateFlow(false) }).collectAsState()
+    var releasedForSaver by remember { mutableStateOf(false) }
+    LaunchedEffect(saverShowing) {
+        if (saverShowing && !releasedForSaver) { releasedForSaver = true; vm.onStop() }
+        else if (!saverShowing && releasedForSaver) { releasedForSaver = false; vm.onStart() }
+    }
+
     var controlsVisible by remember { mutableStateOf(false) }
     var pauseScreen by remember { mutableStateOf(false) }
     var panel by remember { mutableStateOf(Panel.NONE) }

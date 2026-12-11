@@ -122,6 +122,7 @@ Focus is shown with a **2 dp white border + `graphicsLayer` scale** (draw‑time
 - **TV Series Details** — hero + inline **season selector** + Prime‑style **episode tiles** (still, number, title, duration, synopsis) + per‑series Continue Watching. Selected season is remembered when you return from the player.
 - **Notifications** — local‑only, **selectable** cards (art from the referenced media id, title, message, relative time); opens the movie/series.
 - **Player** — see §7.
+- **Screen saver** — after a minute with no remote presses (Settings → Screen saver: 30 s to 10 min, or off), trailers of upcoming titles and clips of movies just added play full screen, muted by default, with the poster, title logo and a "Coming soon" / "New on HomeFlix" pill at the bottom and the HomeFlix logo at the top. Any button returns to the app and does nothing else. It never starts while a movie plays or on Live TV / Coming Soon; over a paused movie the movie gives up its decoder and gets it back, still paused. After 30 minutes it rests on a drifting logo and lets the TV sleep. Slides come from the server's `GET /api/screensaver` (older servers: Coming Soon + recently added).
 
 Navigation uses global **fade in/out** transitions; the player fades on open/close.
 
