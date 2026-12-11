@@ -46,12 +46,24 @@ data class LivePlay(
 )
 
 object LiveCountries {
-    /** "BD" → "Bangladesh". */
-    fun name(code: String): String =
-        runCatching { Locale("", code).getDisplayCountry(Locale.ENGLISH) }.getOrNull()?.takeIf { it.isNotBlank() && it != code } ?: code
+    /** World channels (news, business, weather) made for everyone, not one country. */
+    const val INTERNATIONAL = "INT"
+    /** The server owner's own playlists. */
+    const val MY_CHANNELS = "ZZ"
 
-    /** "BD" → 🇧🇩 */
+    /** "BD" → "Bangladesh". */
+    fun name(code: String): String = when (code.uppercase()) {
+        INTERNATIONAL -> "International"
+        MY_CHANNELS -> "My Channels"
+        else -> runCatching { Locale("", code).getDisplayCountry(Locale.ENGLISH) }.getOrNull()?.takeIf { it.isNotBlank() && it != code } ?: code
+    }
+
+    /** "BD" → 🇧🇩, International → 🌐, My Channels → 📺 */
     fun flag(code: String): String {
+        when (code.uppercase()) {
+            INTERNATIONAL -> return "\uD83C\uDF10"
+            MY_CHANNELS -> return "\uD83D\uDCFA"
+        }
         if (code.length != 2 || !code.all { it.isLetter() }) return ""
         val base = 0x1F1E6 - 'A'.code
         return code.uppercase().map { String(Character.toChars(base + it.code)) }.joinToString("")
