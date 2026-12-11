@@ -68,6 +68,7 @@ import androidx.hilt.navigation.compose.hiltViewModel
 import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.compose.LifecycleEventEffect
 import coil.compose.AsyncImage
+import com.homeflix.tv.presentation.ui.KeepScreenOnWhilePlaying
 import com.homeflix.tv.presentation.ui.Tv
 import kotlinx.coroutines.delay
 import java.text.SimpleDateFormat
@@ -198,6 +199,8 @@ private fun LiveVideo(vm: LiveTvViewModel, modifier: Modifier) {
         modifier = modifier
     )
     DisposableEffect(Unit) { onDispose { view?.let(vm::detach) } }
+    // No screen saver while a channel plays; released when it stops or Live TV closes.
+    KeepScreenOnWhilePlaying(vm.player)
 }
 
 // ------------------------------------------------------------------ screens

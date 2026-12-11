@@ -90,6 +90,7 @@ import androidx.media3.common.util.UnstableApi
 import androidx.media3.ui.AspectRatioFrameLayout
 import androidx.media3.ui.CaptionStyleCompat
 import androidx.media3.ui.PlayerView
+import com.homeflix.tv.presentation.ui.KeepScreenOnWhilePlaying
 import com.homeflix.tv.presentation.ui.MediaFormat
 import com.homeflix.tv.presentation.ui.PillButton
 import com.homeflix.tv.presentation.ui.SizedImage
@@ -244,7 +245,9 @@ fun VideoPlayerScreen(
                 }
             }
     ) {
-        PlayerSurface(player, keepOn = ui.playWhenReady)
+        // No screen saver while playing; released on pause, end or exit.
+        KeepScreenOnWhilePlaying(player)
+        PlayerSurface(player)
 
         // Root key target while controls are hidden.
         Box(
@@ -343,7 +346,7 @@ fun VideoPlayerScreen(
 
 @UnstableApi
 @Composable
-private fun PlayerSurface(player: Player, keepOn: Boolean) {
+private fun PlayerSurface(player: Player) {
     AndroidView(
         factory = { ctx ->
             PlayerView(ctx).apply {
@@ -373,7 +376,6 @@ private fun PlayerSurface(player: Player, keepOn: Boolean) {
                 this.player = player
             }
         },
-        update = { it.keepScreenOn = keepOn },
         onRelease = { it.player = null },
         modifier = Modifier.fillMaxSize()
     )

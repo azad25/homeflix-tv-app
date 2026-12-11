@@ -2,7 +2,6 @@ package com.homeflix.tv.data.remote.dto
 
 import com.google.gson.annotations.SerializedName
 import com.homeflix.tv.domain.model.*
-import java.text.SimpleDateFormat
 import java.util.*
 
 data class MediaDto(
@@ -149,7 +148,6 @@ data class SubtitleDto(
 
 // Extension functions to convert DTOs to domain models
 fun MediaDto.toDomain(): Media {
-    val dateFormat = SimpleDateFormat("yyyy-MM-dd'T'HH:mm:ss'Z'", Locale.getDefault())
     
     return Media(
         id = id,
@@ -170,9 +168,7 @@ fun MediaDto.toDomain(): Media {
         longDesc = longDesc,
         description = description,
         year = year,
-        releaseDate = releaseDate?.let { 
-            try { dateFormat.parse(it) } catch (e: Exception) { null }
-        },
+        releaseDate = ApiDates.parse(releaseDate),
         rating = rating,
         country = country,
         language = language,
@@ -224,16 +220,10 @@ fun MediaDto.toDomain(): Media {
 
         subtitles = subtitles?.map { it.toDomain() } ?: emptyList(),
         viewCount = viewCount,
-        lastViewed = lastViewed?.let { 
-            try { dateFormat.parse(it) } catch (e: Exception) { null }
-        },
+        lastViewed = ApiDates.parse(lastViewed),
         lastUpdated = lastUpdated,
-        createdAt = createdAt?.let { 
-            try { dateFormat.parse(it) } catch (e: Exception) { null }
-        },
-        updatedAt = updatedAt?.let { 
-            try { dateFormat.parse(it) } catch (e: Exception) { null }
-        }
+        createdAt = ApiDates.parse(createdAt),
+        updatedAt = ApiDates.parse(updatedAt)
     )
 }
 
