@@ -30,7 +30,7 @@ import coil.compose.AsyncImage
 import coil.request.ImageRequest
 import com.homeflix.tv.core.PreviewPlayer
 
-/** The shared muted preview player, provided by the app shell / details screens. */
+/** The shared preview player (sound on heroes and title pages, muted in tiles), provided by the app shell / details screens. */
 @UnstableApi
 val LocalPreviewPlayer = staticCompositionLocalOf<PreviewPlayer?> { null }
 

@@ -46,7 +46,7 @@ private const val CINEMATIC_IDLE_MS = 6_000L
 
 /**
  * Full-bleed title page header shared by movie and series details: backdrop
- * that turns into the muted trailer, title treatment, meta, synopsis and an
+ * that turns into the trailer (with sound), title treatment, meta, synopsis and an
  * action row. Leaves [peek] of space so the next row is visible below.
  */
 @UnstableApi
@@ -79,7 +79,7 @@ fun DetailHeader(
     val epoch by (preview?.epoch ?: remember { kotlinx.coroutines.flow.MutableStateFlow(0) }).collectAsState()
     LaunchedEffect(previewActive, previewKey, epoch) {
         val p = preview ?: return@LaunchedEffect
-        if (previewActive) p.request(previewKey, previewUrl, revealDelayMs = 1_800, dwellMs = 600) else p.cancel(previewKey)
+        if (previewActive) p.request(previewKey, previewUrl, revealDelayMs = 1_800, dwellMs = 600, withSound = true) else p.cancel(previewKey)
     }
     val visibleKey by (preview?.visibleKey ?: remember { kotlinx.coroutines.flow.MutableStateFlow<String?>(null) }).collectAsState()
     val trailerOn = visibleKey == previewKey

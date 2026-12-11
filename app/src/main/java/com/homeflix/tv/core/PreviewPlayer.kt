@@ -36,8 +36,9 @@ import javax.inject.Inject
 import javax.inject.Singleton
 
 /**
- * One app-wide, muted preview player shared by every hero and focused tile
- * (Netflix "focus plays the trailer").
+ * One app-wide preview player shared by every hero and focused tile
+ * (Netflix "focus plays the trailer"). Background videos on heroes and title
+ * pages play with sound; trailers inside focused tiles stay muted.
  *
  * Why one player: creating an ExoPlayer + video decoder per title costs
  * 300-800 ms on TV SoCs and many TV chips only allow one or two decoder
@@ -123,7 +124,7 @@ class PreviewPlayer @Inject constructor(
             .setMediaSourceFactory(DefaultMediaSourceFactory(cacheFactory))
             .build()
         exo.trackSelectionParameters = exo.trackSelectionParameters.buildUpon()
-            // Muted preview: skip the audio decoder entirely, cap video size.
+            // Audio is switched per request (see [setSound]); no subtitles, capped video size.
             .setTrackTypeDisabled(C.TRACK_TYPE_AUDIO, true)
             .setTrackTypeDisabled(C.TRACK_TYPE_TEXT, true)
             .setMaxVideoSize(1920, 1080)
@@ -171,10 +172,38 @@ class PreviewPlayer @Inject constructor(
     }
 
     /**
+     * Sound on: decode audio, take audio focus (other apps' audio pauses) and
+     * start silent so [fadeIn] can bring it up. Sound off: skip the audio
+     * decoder entirely and leave audio focus alone.
+     */
+    private fun setSound(p: ExoPlayer, on: Boolean) {
+        p.trackSelectionParameters = p.trackSelectionParameters.buildUpon()
+            .setTrackTypeDisabled(C.TRACK_TYPE_AUDIO, !on)
+            .build()
+        p.setAudioAttributes(
+            androidx.media3.common.AudioAttributes.Builder()
+                .setUsage(C.USAGE_MEDIA)
+                .setContentType(C.AUDIO_CONTENT_TYPE_MOVIE)
+                .build(),
+            /* handleAudioFocus = */ on
+        )
+        p.volume = 0f
+    }
+
+    /** Brings the volume up over ~0.6 s so a trailer's sound never starts with a jolt. */
+    private suspend fun fadeIn(p: ExoPlayer) {
+        for (step in 1..FADE_STEPS) {
+            p.volume = step / FADE_STEPS.toFloat()
+            delay(FADE_MS / FADE_STEPS)
+        }
+    }
+
+    /**
      * Ask for [url] to play for [key] once focus has rested.
      * @param revealDelayMs time from the request until video may appear.
+     * @param withSound play the clip's audio (heroes and title pages); tiles stay muted.
      */
-    fun request(key: String, url: String?, revealDelayMs: Long = 1_200, dwellMs: Long = 400) {
+    fun request(key: String, url: String?, revealDelayMs: Long = 1_200, dwellMs: Long = 400, withSound: Boolean = false) {
         // Same title, same clip: nothing to do. Same title with a different clip
         // (e.g. a show's preview resolved late) restarts, so a title never keeps
         // showing another title's video.
@@ -191,11 +220,13 @@ class PreviewPlayer @Inject constructor(
             currentUrl = url
             firstFrameRendered = false
             _activeKey.value = key
+            setSound(p, withSound)
             p.setMediaItem(MediaItem.fromUri(url))
             p.playWhenReady = false
             p.prepare()
             delay((revealDelayMs - dwellMs).coerceAtLeast(0))
             p.playWhenReady = true
+            if (withSound) fadeIn(p)
         }
     }
 
@@ -224,6 +255,7 @@ class PreviewPlayer @Inject constructor(
         currentUrl = null
         player?.let {
             it.playWhenReady = false
+            it.volume = 0f
             it.stop()
             it.clearMediaItems()
         }
@@ -298,6 +330,8 @@ class PreviewPlayer @Inject constructor(
     companion object {
         private const val TAG = "PreviewPlayer"
         private const val PREFETCH_BYTES = 2L * 1024 * 1024
+        private const val FADE_STEPS = 6
+        private const val FADE_MS = 600L
 
         @Volatile private var cacheInstance: SimpleCache? = null
 

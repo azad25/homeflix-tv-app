@@ -582,7 +582,7 @@ fun HeroBillboard(
     val heroPreview by androidx.compose.runtime.key(tile.key) { com.homeflix.tv.core.rememberPreviewUrl(tile, active = active) }
     LaunchedEffect(active, heroKey, epoch, heroPreview) {
         val p = preview ?: return@LaunchedEffect
-        if (active) p.request(heroKey, heroPreview, revealDelayMs = 1_800, dwellMs = 600) else p.cancel(heroKey)
+        if (active) p.request(heroKey, heroPreview, revealDelayMs = 1_800, dwellMs = 600, withSound = true) else p.cancel(heroKey)
     }
     // Rotation: after the trailer finishes, or ~10 s for titles without one.
     LaunchedEffect(active, heroKey, epoch, tiles.size) {
