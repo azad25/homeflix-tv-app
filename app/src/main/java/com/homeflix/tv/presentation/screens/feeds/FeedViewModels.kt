@@ -202,7 +202,21 @@ internal object Rows {
     fun mediaGenres(m: Media): List<String> =
         (m.genreNames + m.genres.map { it.name }).map { it.lowercase() }
 
-    fun byDate(movies: List<Media>) = movies.sortedByDescending { it.createdAt?.time ?: it.id.toLong() }
+    /** Release year: the year field, else the year of the release date (0 if neither). */
+    fun releaseYear(m: Media): Int =
+        m.year?.takeIf { it > 0 } ?: m.releaseDate?.let { com.homeflix.tv.data.remote.dto.ApiDates.yearOf(it) } ?: 0
+
+    /**
+     * Newest release first: by year, then by the full release date inside that
+     * year (titles with only a year go after the dated ones of their year),
+     * then the newest addition, then id.
+     */
+    val NEWEST_RELEASE: Comparator<Media> = compareByDescending<Media> { releaseYear(it) }
+        .thenByDescending { it.releaseDate?.time ?: Long.MIN_VALUE }
+        .thenByDescending { it.createdAt?.time ?: Long.MIN_VALUE }
+        .thenByDescending { it.id }
+
+    fun newestReleases(movies: List<Media>) = movies.sortedWith(NEWEST_RELEASE)
 
     fun top10(movies: List<Media>) = movies
         .sortedWith(compareByDescending<Media> { it.viewCount }.thenByDescending { it.rating }.thenBy { it.id })
@@ -235,25 +249,22 @@ internal object Rows {
         series.createdAt?.take(19)?.let { runCatching { isoDate.parse(it)?.time }.getOrNull() } ?: 0L
 
     /**
-     * Home billboard: the most recently added titles released in [year] — movies
-     * and shows together, newest addition first. Tops up with last year's newest
-     * additions, then the newest additions overall, so it's never thin.
+     * Home billboard: movies released in [year], newest release first (shows have
+     * their own tab). Tops up with last year's newest releases, then the newest
+     * releases overall, so it's never thin.
      */
     fun heroThisYear(
         movies: List<Media>,
-        series: List<TvSeries>,
         year: Int = java.util.Calendar.getInstance().get(java.util.Calendar.YEAR),
         size: Int = 6
     ): List<Tile> {
-        data class Pick(val added: Long, val year: Int?, val tile: Tile)
-        val all = movies.filter { it.type == MediaType.MOVIE }
-            .map { Pick(it.createdAt?.time ?: 0L, it.year, Tiles.movie(it, "hero")) } +
-            series.map { Pick(addedAt(it), it.year, Tiles.series(it, "hero")) }
-        val newestFirst = all.sortedByDescending { it.added }
+        val newestFirst = newestReleases(movies.filter { it.type == MediaType.MOVIE })
         val picks = LinkedHashMap<String, Tile>()
-        fun take(from: List<Pick>) = from.forEach { if (picks.size < size) picks.putIfAbsent(it.tile.key, it.tile) }
-        take(newestFirst.filter { it.year == year })
-        if (picks.size < 3) take(newestFirst.filter { it.year == year - 1 })
+        fun take(from: List<Media>) = from.forEach { m ->
+            if (picks.size < size) Tiles.movie(m, "hero").let { picks.putIfAbsent(it.key, it) }
+        }
+        take(newestFirst.filter { releaseYear(it) == year })
+        if (picks.size < 3) take(newestFirst.filter { releaseYear(it) == year - 1 })
         if (picks.size < 3) take(newestFirst)
         return picks.values.toList()
     }
@@ -334,53 +345,46 @@ class HomeFeedBuilder(
     private val load = Loaders(repo)
     val lastError: Throwable? get() = load.lastError
 
+    /** Home is movies only: shows have their own tab. */
     suspend fun build(): Feed = coroutineScope {
         val moviesD = async { load.movies(300) }
         val trendingD = async { load.trending() }
         val recentD = async { load.recentlyWatched() }
-        val seriesD = async { load.series() }
         val recommendedD = async { load.recommendations() }
         val myListD = async { load.myList() }
-        val listedShowsD = async { personal.myListSeriesIds().getOrNull().orEmpty() }
         // Learned from what you watch, rate and add to My List; Top 10 from real plays.
-        val forYouD = async { personal.forYou(20).getOrNull() }
-        val chartD = async { personal.top10("all").getOrNull() }
+        val forYouD = async { personal.forYou(20, kind = "movie").getOrNull() }
+        val chartD = async { personal.top10("movie").getOrNull() }
         val liveD = async { runCatching { liveTv?.tiles() }.getOrNull() }
         val comingD = async { runCatching { comingSoon?.rows() }.getOrNull() }
-        val movies = moviesD.await()
-        val series = seriesD.await()
-        if (movies.isEmpty() && series.isEmpty()) error("no content")
-        val lib = Library(movies, series)
-        val latest = Rows.byDate(movies)
-        val heroTiles = Rows.heroThisYear(movies, series)
+        val movies = moviesD.await().filter { it.type == MediaType.MOVIE }
+        if (movies.isEmpty()) error("no content")
+        val lib = Library(movies, emptyList())
+        val latest = Rows.newestReleases(movies)
+        val heroTiles = Rows.heroThisYear(movies)
         val taste = forYouD.await()
         val themed = Taste.themed(taste)
-        val seriesById = series.associateBy { it.id }
-        val p = PagePlanner(librarySize = movies.size + series.size)
+        val p = PagePlanner(librarySize = movies.size)
 
         // Claimed in priority order; [order] is where each row shows.
-        Rows.continueWatching(recentD.await(), series)?.let { cw ->
+        Rows.continueWatching(recentD.await()) { !Rows.isEpisode(it) }?.let { cw ->
             p.add(0, cw.id, cw.title, cw.tiles, RowStyle.LANDSCAPE, min = 1, exclusive = false)
         }
         val chart = chartD.await()
         (lib.top10(chart, "t") ?: Rows.top10(movies).mapIndexed { i, m -> Tiles.movie(m, "t", i + 1) }).let { top ->
-            p.add(3, "top10", Charts.title("Titles", chart).replace("Top 10 Titles", "Top 10"), top, RowStyle.TOP10, min = 5, max = 10, exclusive = false)
+            p.add(3, "top10", Charts.title("Movies", chart), top, RowStyle.TOP10, min = 5, max = 10, exclusive = false)
         }
-        val myList = listedShowsD.await().mapNotNull { seriesById[it] }.map { Tiles.series(it, "mls") } +
-            myListD.await().map { Tiles.movie(it, "ml") }
+        val myList = myListD.await().filter { it.type == MediaType.MOVIE }.map { Tiles.movie(it, "ml") }
         p.add(1, "mylist", "My List", myList, min = 1, exclusive = false)
         liveD.await()?.let { p.add(1, "livetv", "Live TV", it, RowStyle.CHANNEL, min = 1, max = com.homeflix.tv.livetv.LiveTvHome.MAX, exclusive = false) }
         themed["top-picks"]?.firstOrNull()?.let { r ->
             p.add(2, "recommended", r.title ?: "Top Picks for You", lib.tiles(r, "fy"), max = 15)
         } ?: p.add(2, "recommended", "Recommended for You",
-            recommendedD.await().distinctBy { it.id }.map { Tiles.movie(it, "rc") })
-        val newest = (movies.filter { it.type == MediaType.MOVIE }.map { (it.createdAt?.time ?: 0L) to Tiles.movie(it, "n") } +
-            series.map { Rows.addedAt(it) to Tiles.series(it, "ns") }).sortedByDescending { it.first }.map { it.second }
-        p.add(4, "new", "New on HomeFlix", newest)
+            recommendedD.await().filter { it.type == MediaType.MOVIE }.distinctBy { it.id }.map { Tiles.movie(it, "rc") })
+        p.add(4, "new", "New on HomeFlix", latest.map { Tiles.movie(it, "n") })
         // Coming Soon (not in the library, so never a duplicate): right after what's new.
-        comingD.await()?.let { (movies, series) ->
-            p.add(4, "coming-movies", "Coming Soon: Movies", movies, RowStyle.COMING, min = 1, exclusive = false)
-            p.add(4, "coming-series", "Coming Soon: Series", series, RowStyle.COMING, min = 1, exclusive = false)
+        comingD.await()?.let { (comingMovies, _) ->
+            p.add(4, "coming-movies", "Coming Soon: Movies", comingMovies, RowStyle.COMING, min = 1, exclusive = false)
         }
         themed["because"].orEmpty().take(3).forEachIndexed { i, r -> p.add(5 + i, "because$i", r.title ?: "Because You Watched", lib.tiles(r, "by$i"), min = 3) }
         themed["collection"].orEmpty().take(1).forEach { r -> p.add(8, "collection", r.title ?: "Continue the Collection", lib.tiles(r, "co"), min = 2) }
@@ -389,10 +393,9 @@ class HomeFeedBuilder(
             p.add(10 + i, "people$i", r.title ?: "More Like This", lib.tiles(r, "pp$i"), min = 3)
         }
         themed["hidden-gems"]?.firstOrNull()?.let { r -> p.add(13, "gems", r.title ?: "Hidden Gems for You", lib.tiles(r, "hg")) }
-        trendingD.await().ifEmpty { movies.sortedByDescending { it.rating } }.let { t ->
+        trendingD.await().filter { it.type == MediaType.MOVIE }.ifEmpty { movies.sortedByDescending { it.rating } }.let { t ->
             p.add(14, "trending", "Trending Now", t.map { Tiles.movie(it, "tr") })
         }
-        p.add(15, "shows", "TV Shows", series.sortedByDescending { Rows.addedAt(it) }.map { Tiles.series(it) })
         p.add(16, "acclaimed", "Critically Acclaimed", movies.filter { it.rating >= 7.5 }.sortedByDescending { it.rating }.map { Tiles.movie(it, "ca") })
         Rows.genreCandidates(latest, taste?.topFeatures).forEachIndexed { i, (title, tiles) ->
             p.add(20 + i, "h-genre-$title", title, tiles.map { it.copy(key = "h${title.take(3)}${it.id}") }, min = 5)
@@ -466,7 +469,7 @@ class MoviesFeedViewModel @Inject constructor(
         val movies = moviesD.await().filter { it.type == MediaType.MOVIE }
         if (movies.isEmpty()) error("no movies")
         val lib = Library(movies, emptyList())
-        val latest = Rows.byDate(movies)
+        val latest = Rows.newestReleases(movies)
         val topRated = movies.filter { it.rating > 0 }.sortedByDescending { it.rating }
         val taste = forYouD.await()
         val themed = Taste.themed(taste)
@@ -480,7 +483,7 @@ class MoviesFeedViewModel @Inject constructor(
             p.add(2, "movies-top10", Charts.title("Movies", chart), top, RowStyle.TOP10, min = 5, max = 10, exclusive = false)
         }
         themed["top-picks"]?.firstOrNull()?.let { r -> p.add(1, "movies-picks", "Top Picks for You", lib.tiles(r, "mp"), max = 15) }
-        p.add(3, "movies-new", "Recently Added Movies", latest.map { Tiles.movie(it, "mn") })
+        p.add(3, "movies-new", "New Releases", latest.map { Tiles.movie(it, "mn") })
         themed["because"].orEmpty().take(3).forEachIndexed { i, r -> p.add(4 + i, "movies-because$i", r.title ?: "Because You Watched", lib.tiles(r, "mb$i"), min = 3) }
         themed["collection"].orEmpty().take(1).forEach { r -> p.add(7, "movies-collection", r.title ?: "Continue the Collection", lib.tiles(r, "mc"), min = 2) }
         themed["new-for-you"]?.firstOrNull()?.let { r -> p.add(8, "movies-nfy", r.title ?: "New for You", lib.tiles(r, "mnf"), min = 3) }
