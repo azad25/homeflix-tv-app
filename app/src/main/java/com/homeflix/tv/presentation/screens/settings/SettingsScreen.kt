@@ -87,6 +87,26 @@ class SettingsViewModel @Inject constructor(
         viewModelScope.launch(Dispatchers.IO) { checkServer(base) }
     }
 
+    /** Settings → Find server automatically: search the network, save what answers. */
+    fun findServer() {
+        serverCheck.value = "Looking for HomeFlix servers on this network…"
+        viewModelScope.launch(Dispatchers.IO) {
+            val found = com.homeflix.tv.util.ServerDiscovery.discover()
+            val usable = found.firstOrNull { ServerConfig.reachable(it.apiBase) }
+            serverCheck.value = when {
+                found.isEmpty() ->
+                    "No server answered. Check it's on and on this network, or type its address."
+                usable == null ->
+                    "Found ${found.first().name}, but it didn't respond. Type its address instead."
+                else -> {
+                    ServerConfig.setLocal(context, usable.apiBase)
+                    val more = if (found.size > 1) " (${found.size} servers answered)" else ""
+                    "Connected to ${usable.name} at ${usable.apiBase.removeSuffix("/api").removePrefix("http://")}$more"
+                }
+            }
+        }
+    }
+
     private fun checkServer(base: String) {
         val ok = runCatching {
             com.homeflix.tv.util.Http.shared.newBuilder().connectTimeout(4, java.util.concurrent.TimeUnit.SECONDS)
@@ -183,6 +203,12 @@ private fun ServerSection(vm: SettingsViewModel) {
         value = current.removePrefix("http://").removePrefix("https://"),
         subtitle = check ?: "Press OK to change (e.g. 192.168.0.109:8252)",
         onClick = { editing = true }
+    )
+    SettingRow(
+        title = "Find server automatically",
+        value = "",
+        subtitle = "Looks for a HomeFlix server on this network and connects to it",
+        onClick = vm::findServer
     )
     if (ServerConfig.LOCAL != ServerConfig.DEFAULT_LOCAL) {
         SettingRow(title = "Reset to default server", value = ServerConfig.DEFAULT_LOCAL.removeSuffix("/api"),

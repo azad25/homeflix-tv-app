@@ -35,9 +35,10 @@ class HomeFlixTVApplication : Application(), ImageLoaderFactory {
         com.homeflix.tv.util.ImageCache.getImageLoader(this)
 
         // Pick the server before the first screen loads: LAN IP when
-        // reachable, public domain otherwise (2.5s probe, off main thread)
+        // reachable, else a server found on the network, else the public
+        // domain (2.5s probe + 1.5s search, off main thread)
         com.homeflix.tv.util.ServerConfig.init(this)
-        Thread { com.homeflix.tv.util.ServerConfig.probe() }.start()
+        Thread { com.homeflix.tv.util.ServerConfig.probe(this) }.start()
 
         // Be castable from the HomeFlix web app as soon as the app process starts.
         com.homeflix.tv.cast.CastReceiverService.start(this)

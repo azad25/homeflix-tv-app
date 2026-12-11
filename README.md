@@ -139,7 +139,8 @@ Navigation uses global **fade in/out** transitions; the player fades on open/clo
 `util/ServerConfig` + a `ServerFailoverInterceptor` pick the server at runtime:
 
 1. **LAN IP first** (`BuildConfig.BASE_URL`, e.g. `http://192.168.x.x:8252/api/`).
-2. **Public domain fallback** (`FALLBACK_BASE_URL`, `https://example.com/api/`).
+2. **Found on the network** (`util/ServerDiscovery`): if the saved address doesn't answer, the app broadcasts a probe on UDP 8253 and saves the first HomeFlix server that replies (server side: `docs/LAN_DISCOVERY.md` in homeflix-wifi).
+3. **Public domain fallback** (`FALLBACK_BASE_URL`, `https://example.com/api/`).
 
 A 2.5 s reachability probe runs at boot; every request transparently fails over to the other server and sticks with whichever works. All image/stream URLs are built from the active base, so they always match the API host.
 
@@ -224,7 +225,7 @@ To keep it running in the background, the server README describes a systemd serv
 ### Point the TV at it
 
 1. Put the TV and the server on the same network.
-2. On the TV, open HomeFlix, then **Profile → Settings → Server address**, and enter `<server-ip>:8252`. The app checks the address and saves it.
+2. Open HomeFlix on the TV. It finds the server by itself when both are on the same network. If it doesn't, go to **Profile → Settings → Find server automatically**, or enter `<server-ip>:8252` under **Server address**. The app checks the address and saves it.
 3. Optionally, set a public domain as `FALLBACK_BASE_URL` (§10). The app switches to it when the LAN address isn't reachable.
 
 ### Server features the TV app uses
