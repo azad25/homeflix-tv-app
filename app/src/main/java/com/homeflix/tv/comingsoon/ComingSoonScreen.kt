@@ -76,6 +76,7 @@ private val Safe = 48.dp
 @Composable
 fun ComingSoonScreen(startKey: String?, onExit: () -> Unit, vm: ComingSoonViewModel = hiltViewModel()) {
     LaunchedEffect(Unit) { vm.start(startKey) }
+    com.homeflix.tv.screensaver.BlockScreensaver("comingsoon") // already a wall of trailers
     LifecycleEventEffect(Lifecycle.Event.ON_STOP) { vm.controller.pause() }
     LifecycleEventEffect(Lifecycle.Event.ON_START) { vm.controller.resume() }
     val state by vm.controller.state.collectAsState()

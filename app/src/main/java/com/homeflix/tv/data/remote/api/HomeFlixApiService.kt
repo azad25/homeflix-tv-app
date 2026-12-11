@@ -210,6 +210,10 @@ interface HomeFlixApiService {
     @GET("recommendations/recent")
     suspend fun getRecentRecommendations(@Query("limit") limit: Int = 25): Response<List<MediaDto>>
 
+    /** Screen saver slides: upcoming trailers + new arrivals (homeflix-wifi docs/TV_SCREENSAVER.md). */
+    @GET("screensaver")
+    suspend fun getScreensaver(@Query("limit") limit: Int = 24): Response<com.homeflix.tv.screensaver.SaverFeed>
+
     @GET("recommendations/personalized")
     suspend fun getPersonalizedRecommendations(@Query("limit") limit: Int = 25): Response<List<MediaDto>>
 

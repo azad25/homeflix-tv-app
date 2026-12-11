@@ -22,6 +22,8 @@ data class ComingSoonItem(
     @SerializedName("days_until") val daysUntil: Int = 0,
     @SerializedName("poster_url") val posterUrl: String? = null,
     @SerializedName("backdrop_url") val backdropUrl: String? = null,
+    /** TMDB title logo (newer servers). */
+    @SerializedName("logo_url") val logoUrl: String? = null,
     val genres: List<String>? = null,
     val cast: List<String>? = null,
     val studio: String? = null,

@@ -156,6 +156,7 @@ fun SettingsScreen(navigator: com.homeflix.tv.presentation.navigation.AppNavigat
                 )
             }
 
+            ScreensaverSection()
             ServerSection(vm)
             UpdatesSection(vm.updater)
 
@@ -168,6 +169,38 @@ fun SettingsScreen(navigator: com.homeflix.tv.presentation.navigation.AppNavigat
             Text("HomeFlix TV ${BuildConfig.VERSION_NAME}", color = Tv.TextMuted, fontSize = 15.sp)
         }
     navigator?.let { com.homeflix.tv.presentation.shell.SubPageTopBar(it) }
+    }
+}
+
+/** Settings → Screen saver: trailers and new arrivals when the TV sits idle. */
+@Composable
+private fun ScreensaverSection() {
+    val saver = com.homeflix.tv.screensaver.LocalScreensaver.current ?: return
+    val settings = saver.settings
+    val on by settings.enabled.collectAsState()
+    val delaySec by settings.delaySec.collectAsState()
+    val sound by settings.sound.collectAsState()
+    Text("Screen saver", color = Tv.TextSecondary, fontSize = 16.sp, fontWeight = FontWeight.SemiBold,
+        modifier = Modifier.padding(top = 18.dp))
+    SettingRow(
+        title = "Screen saver",
+        value = if (on) "On" else "Off",
+        subtitle = "Trailers of what's coming and clips of what's new, when nothing is playing or a movie is paused.",
+        onClick = { settings.setEnabled(!on) }
+    )
+    if (on) {
+        SettingRow(
+            title = "Start after",
+            value = com.homeflix.tv.screensaver.ScreensaverSettings.delayLabel(delaySec),
+            onClick = settings::nextDelay
+        )
+        SettingRow(
+            title = "Screen saver sound",
+            value = if (sound) "On" else "Off",
+            subtitle = "Trailers and clips play at a lower volume than movies.",
+            onClick = { settings.setSound(!sound) }
+        )
+        SettingRow(title = "Show the screen saver now", value = "", onClick = saver::showNow)
     }
 }
 
@@ -286,6 +319,8 @@ private fun EditTextDialog(title: String, hint: String, initial: String, uri: Bo
     val field = remember { FocusRequester() }
     val save = remember { FocusRequester() }
     LaunchedEffect(Unit) { withFrameNanos { }; runCatching { field.requestFocus() } }
+    // Typing on the TV's own keyboard doesn't reach the app: no screen saver meanwhile.
+    com.homeflix.tv.screensaver.BlockScreensaver("text-entry")
     androidx.compose.ui.window.Dialog(
         onDismissRequest = onCancel,
         properties = androidx.compose.ui.window.DialogProperties(usePlatformDefaultWidth = false, dismissOnClickOutside = false)

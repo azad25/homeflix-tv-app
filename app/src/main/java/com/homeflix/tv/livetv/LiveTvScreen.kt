@@ -83,6 +83,7 @@ private val LiveRed = Color(0xFFE50914)
 @Composable
 fun LiveTvScreen(channelId: String?, onExit: () -> Unit, vm: LiveTvViewModel = hiltViewModel()) {
     LaunchedEffect(Unit) { vm.start(channelId) }
+    com.homeflix.tv.screensaver.BlockScreensaver("livetv") // watching TV: no screen saver
     val failed by vm.loadFailed.collectAsState()
     LifecycleEventEffect(Lifecycle.Event.ON_STOP) { vm.controller.pause() }
     LifecycleEventEffect(Lifecycle.Event.ON_START) { vm.controller.resume() }
