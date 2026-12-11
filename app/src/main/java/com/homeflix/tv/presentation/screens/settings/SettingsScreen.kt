@@ -196,7 +196,8 @@ private fun ScreensaverSection() {
         )
         SettingRow(
             title = "Screen saver sound",
-            value = if (sound) "On (quiet)" else "Off",
+            value = if (sound) "On" else "Off",
+            subtitle = "Trailers and clips play at a lower volume than movies.",
             onClick = { settings.setSound(!sound) }
         )
         SettingRow(title = "Show the screen saver now", value = "", onClick = saver::showNow)

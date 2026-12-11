@@ -20,8 +20,8 @@ class ScreensaverSettings @Inject constructor(@ApplicationContext context: Conte
     /** Idle time before the screen saver starts. */
     val delaySec: StateFlow<Int> = _delaySec.asStateFlow()
 
-    private val _sound = MutableStateFlow(prefs.getBoolean(KEY_SOUND, false))
-    /** Off by default: the screen saver starts on its own, often late or with a movie paused. */
+    private val _sound = MutableStateFlow(prefs.getBoolean(KEY_SOUND, true))
+    /** On by default, at a lower volume than a movie; Settings can turn it off for late nights. */
     val sound: StateFlow<Boolean> = _sound.asStateFlow()
 
     fun setEnabled(on: Boolean) { prefs.edit().putBoolean(KEY_ENABLED, on).apply(); _enabled.value = on }
