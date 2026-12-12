@@ -59,6 +59,13 @@ data class Media(
     val resolution: String? = null,
     val codec: String? = null,
     val bitrate: Int? = null,
+    val videoCodec: String? = null,
+    val audioCodec: String? = null,
+    val audioChannels: Int = 0,
+    val videoWidth: Int = 0,
+    val videoHeight: Int = 0,
+    val videoBitDepth: Int = 0,
+    val qualityTags: List<String> = emptyList(),
     
     // Assets
     val thumbnailPath: String? = null,

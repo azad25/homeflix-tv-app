@@ -144,64 +144,70 @@ fun ComingSoonContent(state: ComingSoonState, c: ComingSoonController, onExit: (
 private fun Overlay(state: ComingSoonState, item: ComingSoonItem) {
     Box(Modifier.fillMaxSize().testTag("cs_overlay")) {
         // Legibility over any trailer: a wash from the left and from the bottom.
-        Box(Modifier.fillMaxSize().background(Brush.horizontalGradient(0f to Color(0xD9000000), 0.55f to Color(0x66000000), 1f to Color.Transparent)))
-        Box(Modifier.fillMaxSize().background(Brush.verticalGradient(0.45f to Color.Transparent, 1f to Color(0xF2000000))))
-        Box(Modifier.fillMaxWidth().height(120.dp).background(Brush.verticalGradient(0f to Color(0xB3000000), 1f to Color.Transparent)))
+        Box(Modifier.fillMaxSize().background(Brush.horizontalGradient(0f to Color(0xCC000000), 0.5f to Color(0x55000000), 1f to Color.Transparent)))
+        Box(Modifier.fillMaxSize().background(Brush.verticalGradient(0.4f to Color.Transparent, 1f to Color(0xF2000000))))
+        Box(Modifier.fillMaxWidth().height(96.dp).background(Brush.verticalGradient(0f to Color(0x99000000), 1f to Color.Transparent)))
 
-        // Top: what this is, where we are, what's next.
-        Row(Modifier.fillMaxWidth().padding(start = Safe, end = Safe, top = 30.dp), verticalAlignment = Alignment.CenterVertically) {
-            Icon(com.homeflix.tv.presentation.ui.HomeFlixMark, null, tint = Color.White, modifier = Modifier.size(14.dp, 16.dp))
-            Text("  COMING SOON", color = Color.White, fontSize = 13.sp, fontWeight = FontWeight.Bold, letterSpacing = 2.sp)
-            if (item.rank > 0) {
-                Text("   ·   #${item.rank} in ${if (item.isSeries) "Series" else "Movies"}", color = Tv.TextSecondary, fontSize = 13.sp, fontWeight = FontWeight.SemiBold)
-            }
+        // Top: a quiet label on the left, position and what's next on the right.
+        Row(Modifier.fillMaxWidth().padding(start = Safe, end = Safe, top = 28.dp), verticalAlignment = Alignment.CenterVertically) {
+            Box(Modifier.size(3.dp, 14.dp).background(Tv.Red))
+            Text("  COMING SOON", color = Color.White, fontSize = 12.sp, fontWeight = FontWeight.Bold, letterSpacing = 2.5.sp)
             androidx.compose.foundation.layout.Spacer(Modifier.weight(1f))
             val next = state.items.getOrNull((state.index + 1) % state.items.size.coerceAtLeast(1))
             if (next != null && state.items.size > 1) {
-                Text("Up next  ", color = Tv.TextMuted, fontSize = 13.sp)
-                Text(next.title, color = Color.White, fontSize = 13.sp, fontWeight = FontWeight.SemiBold, maxLines = 1, overflow = TextOverflow.Ellipsis,
-                    modifier = Modifier.widthIn(max = 260.dp))
-                Text("    ", fontSize = 13.sp)
+                Text("Up next  ", color = Tv.TextMuted, fontSize = 12.sp)
+                Text(next.title, color = Tv.TextSecondary, fontSize = 12.sp, fontWeight = FontWeight.SemiBold, maxLines = 1, overflow = TextOverflow.Ellipsis,
+                    modifier = Modifier.widthIn(max = 240.dp))
+                Text("     ", fontSize = 12.sp)
             }
-            Text("${state.index + 1} / ${state.items.size}", color = Tv.TextSecondary, fontSize = 13.sp, fontWeight = FontWeight.SemiBold,
-                modifier = Modifier.clip(RoundedCornerShape(50)).background(Color(0x33FFFFFF)).padding(horizontal = 10.dp, vertical = 3.dp))
+            Text("${state.index + 1} / ${state.items.size}", color = Tv.TextSecondary, fontSize = 12.sp, fontWeight = FontWeight.SemiBold)
         }
 
-        Column(Modifier.align(Alignment.BottomStart).fillMaxWidth().padding(start = Safe, end = Safe, bottom = 26.dp)) {
+        Column(Modifier.align(Alignment.BottomStart).fillMaxWidth().padding(start = Safe, end = Safe, bottom = 22.dp)) {
+            // Kind line, like Netflix's "SERIES" over the title: "SERIES  ·  SEASON 3  ·  #2 in Series".
             Row(verticalAlignment = Alignment.CenterVertically) {
-                DateTile(item)
-                Column(Modifier.padding(start = 20.dp).weight(1f)) {
-                    Row(verticalAlignment = Alignment.CenterVertically) {
-                        Chip(if (item.isSeries) "SERIES" else "MOVIE", Color(0x33FFFFFF), Color.White)
-                        item.releaseLabel?.takeIf { it.isNotBlank() }?.let { Chip(it.uppercase(), Color.White, Color.Black) }
-                        if (state.noTrailer) Text("Trailer coming soon", color = Tv.TextMuted, fontSize = 12.sp, modifier = Modifier.padding(start = 4.dp))
-                    }
-                    Text(item.title, color = Color.White, fontSize = 44.sp, fontWeight = FontWeight.Black, lineHeight = 46.sp,
-                        maxLines = 1, overflow = TextOverflow.Ellipsis, modifier = Modifier.padding(top = 6.dp))
-                    Row(verticalAlignment = Alignment.CenterVertically, modifier = Modifier.padding(top = 6.dp)) {
-                        Text(ComingSoonDates.countdown(item.daysUntil), color = Color.Black, fontSize = 13.sp, fontWeight = FontWeight.Bold,
-                            modifier = Modifier.clip(RoundedCornerShape(50)).background(Color(0xFFFFC94D)).padding(horizontal = 10.dp, vertical = 3.dp))
-                        Text("   ${ComingSoonDates.fullDate(item)}", color = Color.White, fontSize = 15.sp, fontWeight = FontWeight.SemiBold)
-                        item.studio?.takeIf { it.isNotBlank() }?.let { Text("   ·   $it", color = Tv.TextSecondary, fontSize = 15.sp) }
-                    }
+                val kind = buildList {
+                    add(if (item.isSeries) "SERIES" else "MOVIE")
+                    item.releaseLabel?.takeIf { it.isNotBlank() }?.let { add(it.uppercase()) }
+                }.joinToString("  ·  ")
+                Text(kind, color = Tv.TextSecondary, fontSize = 12.sp, fontWeight = FontWeight.Bold, letterSpacing = 2.sp)
+                if (item.rank > 0) {
+                    Text("#${item.rank} in ${if (item.isSeries) "Series" else "Movies"}", color = Color.White, fontSize = 11.sp, fontWeight = FontWeight.Bold,
+                        modifier = Modifier.padding(start = 12.dp).clip(RoundedCornerShape(3.dp)).background(Tv.Red).padding(horizontal = 6.dp, vertical = 1.dp))
                 }
             }
-            val genres = item.genres.orEmpty().take(3)
-            if (genres.isNotEmpty()) {
-                Row(Modifier.padding(top = 12.dp), horizontalArrangement = Arrangement.spacedBy(6.dp)) {
-                    genres.forEach { g ->
-                        Text(g, color = Tv.TextPrimary, fontSize = 12.sp, modifier = Modifier.clip(RoundedCornerShape(50))
-                            .border(1.dp, Color(0x4DFFFFFF), RoundedCornerShape(50)).padding(horizontal = 10.dp, vertical = 3.dp))
-                    }
-                }
+            // The title as its logo (text only when the title has no logo).
+            Box(Modifier.padding(top = 8.dp).height(112.dp).fillMaxWidth(0.5f), contentAlignment = Alignment.BottomStart) {
+                com.homeflix.tv.presentation.ui.TitleLogo(
+                    logoUrl = item.logoUrl,
+                    title = item.title,
+                    maxWidth = 400.dp,
+                    maxHeight = 112.dp,
+                    textStyle = androidx.compose.ui.text.TextStyle(color = Color.White, fontSize = 40.sp, fontWeight = FontWeight.Black,
+                        lineHeight = 42.sp, shadow = androidx.compose.ui.graphics.Shadow(Color.Black, blurRadius = 14f))
+                )
+            }
+            // When: "Coming Friday, February 12, 2027" with a small countdown.
+            Row(verticalAlignment = Alignment.CenterVertically, modifier = Modifier.padding(top = 12.dp)) {
+                val date = ComingSoonDates.fullDate(item)
+                Text(if (date.isNotBlank()) "Coming $date" else "Coming soon", color = Color.White, fontSize = 17.sp, fontWeight = FontWeight.SemiBold)
+                Text(ComingSoonDates.countdown(item.daysUntil), color = Color.White, fontSize = 12.sp, fontWeight = FontWeight.SemiBold,
+                    modifier = Modifier.padding(start = 12.dp).clip(RoundedCornerShape(50))
+                        .border(1.dp, Color(0x80FFFFFF), RoundedCornerShape(50)).padding(horizontal = 9.dp, vertical = 2.dp))
+                if (state.noTrailer) Text("   Trailer coming soon", color = Tv.TextMuted, fontSize = 12.sp)
+            }
+            // Genres and studio as one quiet line: "Action  •  Drama  •  Studio A".
+            val line = (item.genres.orEmpty().take(3) + listOfNotNull(item.studio?.takeIf { it.isNotBlank() })).joinToString("  •  ")
+            if (line.isNotBlank()) {
+                Text(line, color = Tv.TextSecondary, fontSize = 14.sp, maxLines = 1, overflow = TextOverflow.Ellipsis, modifier = Modifier.padding(top = 6.dp))
             }
             item.overview?.takeIf { it.isNotBlank() }?.let {
                 Text(it, color = Tv.TextPrimary, fontSize = 15.sp, lineHeight = 21.sp, maxLines = if (state.details) 8 else 2,
-                    overflow = TextOverflow.Ellipsis, modifier = Modifier.fillMaxWidth(0.58f).padding(top = 10.dp))
+                    overflow = TextOverflow.Ellipsis, modifier = Modifier.fillMaxWidth(0.55f).padding(top = 10.dp))
             }
             item.cast.orEmpty().takeIf { it.isNotEmpty() }?.let {
-                Text("Starring  ${it.take(if (state.details) 4 else 3).joinToString(" · ")}", color = Tv.TextSecondary, fontSize = 13.sp,
-                    maxLines = 1, overflow = TextOverflow.Ellipsis, modifier = Modifier.padding(top = 6.dp))
+                Text("Starring  ${it.take(if (state.details) 4 else 3).joinToString(" · ")}", color = Tv.TextMuted, fontSize = 13.sp,
+                    maxLines = 1, overflow = TextOverflow.Ellipsis, modifier = Modifier.fillMaxWidth(0.55f).padding(top = 6.dp))
             }
             Row(Modifier.padding(top = 16.dp), horizontalArrangement = Arrangement.spacedBy(12.dp), verticalAlignment = Alignment.CenterVertically) {
                 val on = item.notifyOn
@@ -211,37 +217,10 @@ private fun Overlay(state: ComingSoonState, item: ComingSoonItem) {
                     Text(it.replaceFirstChar { c -> c.uppercase() }, color = Tv.TextMuted, fontSize = 12.sp)
                 }
                 CsButton(if (state.details) "Less" else "Details", Icons.Filled.Info, focused = state.zone == CsZone.DETAILS)
-                androidx.compose.foundation.layout.Spacer(Modifier.weight(1f))
-                Text("◀ ▶  browse    ▲ ▼  buttons / titles", color = Tv.TextMuted, fontSize = 12.sp)
             }
             Strip(state)
         }
     }
-}
-
-/** Calendar tile: "FEB" over a big "12" (or the year for far-off dates). */
-@Composable
-private fun DateTile(item: ComingSoonItem) {
-    val (month, day) = remember(item.releaseDate) {
-        runCatching {
-            val d = java.text.SimpleDateFormat("yyyy-MM-dd", java.util.Locale.US).parse(item.releaseDate!!)!!
-            java.text.SimpleDateFormat("MMM", java.util.Locale.ENGLISH).format(d).uppercase() to java.text.SimpleDateFormat("d", java.util.Locale.ENGLISH).format(d)
-        }.getOrDefault("SOON" to "—")
-    }
-    Column(
-        Modifier.width(86.dp).clip(RoundedCornerShape(12.dp)).background(Color(0xE6FFFFFF)),
-        horizontalAlignment = Alignment.CenterHorizontally
-    ) {
-        Text(month, color = Color.White, fontSize = 13.sp, fontWeight = FontWeight.Bold, letterSpacing = 1.5.sp,
-            modifier = Modifier.fillMaxWidth().background(Tv.Red).padding(vertical = 4.dp), textAlign = androidx.compose.ui.text.style.TextAlign.Center)
-        Text(day, color = Color.Black, fontSize = 38.sp, fontWeight = FontWeight.Black, modifier = Modifier.padding(vertical = 4.dp))
-    }
-}
-
-@Composable
-private fun Chip(text: String, bg: Color, fg: Color) {
-    Text(text, color = fg, fontSize = 11.sp, fontWeight = FontWeight.Bold, letterSpacing = 1.sp,
-        modifier = Modifier.padding(end = 8.dp).clip(RoundedCornerShape(4.dp)).background(bg).padding(horizontal = 7.dp, vertical = 2.dp))
 }
 
 @Composable
@@ -272,6 +251,11 @@ private fun Strip(state: ComingSoonState) {
                             RoundedCornerShape(8.dp))
                 ) {
                     SizedImage(it.backdropUrl ?: it.posterUrl, 176.dp, 99.dp, Modifier.fillMaxSize())
+                    if (!it.logoUrl.isNullOrBlank()) {
+                        Box(Modifier.fillMaxSize().background(Brush.verticalGradient(0.45f to Color.Transparent, 1f to Color(0xB3000000))))
+                        SizedImage(it.logoUrl, 96.dp, 34.dp, Modifier.align(Alignment.BottomStart).padding(start = 8.dp, bottom = 6.dp)
+                            .size(96.dp, 34.dp), contentScale = androidx.compose.ui.layout.ContentScale.Fit, alignment = Alignment.BottomStart)
+                    }
                     if (it.notifyOn) Icon(Icons.Filled.Notifications, null, tint = Color.White,
                         modifier = Modifier.align(Alignment.TopEnd).padding(5.dp).size(18.dp).clip(RoundedCornerShape(50)).background(Color(0x99000000)).padding(3.dp))
                 }

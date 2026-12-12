@@ -166,7 +166,7 @@ fun SearchContent(
                 horizontalArrangement = Arrangement.spacedBy(12.dp),
                 verticalArrangement = Arrangement.spacedBy(14.dp),
                 contentPadding = PaddingValues(top = 16.dp, bottom = 80.dp, end = 4.dp, start = 4.dp),
-                modifier = Modifier.fillMaxSize().focusRestorer().throttleKeyRepeat()
+                modifier = Modifier.fillMaxSize().focusRestorer().then(remember { Modifier.throttleKeyRepeat() })
             ) {
                 val results = state.results.distinctBy { it.key }
                 items(results, key = { it.key }) { tile -> ResultTile(tile) { actions.open(tile) } }

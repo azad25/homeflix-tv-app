@@ -180,15 +180,21 @@ fun Modifier.registerFocus(registry: FocusRegistry, key: String): Modifier {
  * Throttles held-down D-pad repeats so focus moves at a steady, animatable
  * cadence instead of outrunning layout (the source of "stutter" when a key is
  * held). Single presses are never delayed.
+ *
+ * The returned modifier keeps the time of the last press, so create it once
+ * per list (`remember { Modifier.throttleKeyRepeat() }`): building it on every
+ * recomposition resets that time and changes the modifier chain each frame.
+ * [verticalOnly] throttles ▲/▼ only, for a page of rows whose rows throttle
+ * ◀/▶ themselves.
  */
-fun Modifier.throttleKeyRepeat(minIntervalMs: Long = 85L): Modifier {
+fun Modifier.throttleKeyRepeat(minIntervalMs: Long = 85L, verticalOnly: Boolean = false): Modifier {
     var last = 0L
     return onPreviewKeyEvent { e ->
         if (e.type != KeyEventType.KeyDown) return@onPreviewKeyEvent false
         val code = e.key.nativeKeyCode
-        val isDpad = code == KeyEvent.KEYCODE_DPAD_LEFT || code == KeyEvent.KEYCODE_DPAD_RIGHT ||
-            code == KeyEvent.KEYCODE_DPAD_UP || code == KeyEvent.KEYCODE_DPAD_DOWN
-        if (!isDpad) return@onPreviewKeyEvent false
+        val isVertical = code == KeyEvent.KEYCODE_DPAD_UP || code == KeyEvent.KEYCODE_DPAD_DOWN
+        val isDpad = isVertical || code == KeyEvent.KEYCODE_DPAD_LEFT || code == KeyEvent.KEYCODE_DPAD_RIGHT
+        if (!isDpad || (verticalOnly && !isVertical)) return@onPreviewKeyEvent false
         val now = SystemClock.uptimeMillis()
         val repeat = e.nativeKeyEvent.repeatCount > 0
         if (repeat && now - last < minIntervalMs) return@onPreviewKeyEvent true

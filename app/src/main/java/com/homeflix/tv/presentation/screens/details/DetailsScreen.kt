@@ -2,10 +2,7 @@ package com.homeflix.tv.presentation.screens.details
 
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Box
-import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
-import androidx.compose.foundation.layout.height
-import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.Add
@@ -19,7 +16,6 @@ import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableIntStateOf
-import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.saveable.rememberSaveable
@@ -39,9 +35,8 @@ import com.homeflix.tv.presentation.navigation.AppNavigator
 import com.homeflix.tv.presentation.shell.ErrorState
 import com.homeflix.tv.presentation.shell.LoadingState
 import com.homeflix.tv.presentation.shell.SubPageTopBar
-import com.homeflix.tv.presentation.ui.DetailHeader
+import com.homeflix.tv.presentation.ui.DetailPage
 import com.homeflix.tv.presentation.ui.LocalPreviewPlayer
-import com.homeflix.tv.presentation.ui.ManualFocusScroll
 import com.homeflix.tv.presentation.ui.MediaFormat
 import com.homeflix.tv.presentation.ui.PillButton
 import com.homeflix.tv.presentation.ui.PreviewLifecycle
@@ -91,7 +86,6 @@ private fun DetailsContent(media: Media, state: DetailsState, navigator: AppNavi
     val registry = rememberFocusRegistry()
     val play = remember { FocusRequester() }
     var section by rememberSaveable { mutableIntStateOf(0) }
-    var immersive by remember { mutableStateOf(false) }
     // A Coming Soon panel only for titles the server lists as coming soon.
     val csVm: com.homeflix.tv.comingsoon.ComingSoonPanelViewModel = androidx.hilt.navigation.compose.hiltViewModel()
     LaunchedEffect(media.tmdbId) { csVm.load("movie", media.tmdbId) }
@@ -108,47 +102,44 @@ private fun DetailsContent(media: Media, state: DetailsState, navigator: AppNavi
             if (media.director.isNotEmpty()) add("Director: ${media.director.take(2).joinToString(", ")}")
         }
     }
+    val labels = remember(media) { com.homeflix.tv.presentation.ui.QualityLabels.of(media) }
     Box(Modifier.fillMaxSize()) {
-    ManualFocusScroll {
-        LazyColumn(state = listState, modifier = Modifier.fillMaxSize()) {
-            item(key = "header") {
-                DetailHeader(
-                    previewKey = "details:${media.id}",
-                    previewUrl = tile.previewUrl,
-                    previewActive = section == 0,
-                    backdropUrl = ApiUtils.getBackdropUrl(media),
-                    logoUrl = ApiUtils.getLogoUrl(media),
-                    title = media.title,
-                    meta = MediaFormat.metaLine(media),
-                    description = MediaFormat.description(media),
-                    progress = state.progress,
-                    progressLabel = state.progressLabel,
-                    credits = credits,
-                    // Full screen: the title page fills the TV; More Like This is one ▼ away.
-                    peek = 0.dp,
-                    cinematic = true,
-                    onImmersive = { immersive = it },
-                    belowHint = if (state.similar != null) "More Like This" else null,
-                    modifier = Modifier.onFocusChanged {
-                        if (it.hasFocus) { section = 0; scope.launch { listState.glideTo(0) } }
-                    }
-                ) {
-                    val resume = state.resumeMs > 0
-                    PillButton(if (resume) "Resume" else "Play", { navigator.player(media.id, state.resumeMs) },
-                        icon = Icons.Filled.PlayArrow, focusRequester = play)
-                    if (resume) {
-                        PillButton("Play from beginning", { navigator.player(media.id, 0, fromStart = true) }, icon = Icons.Filled.Replay)
-                    }
-                    state.inMyList?.let { inList ->
-                        PillButton(if (inList) "In My List" else "My List", onMyList,
-                            icon = if (inList) Icons.Filled.Check else Icons.Filled.Add)
-                    }
-                    com.homeflix.tv.presentation.ui.RateButton(state.rating, onRate)
-                    comingSoon?.let { cs ->
-                        ComingSoonActions(cs, { navigator.comingSoon(cs.key) }, csVm::toggleNotify)
-                    }
+        DetailPage(
+            listState = listState,
+            atTop = section == 0,
+            previewKey = "details:${media.id}",
+            previewUrl = tile.previewUrl,
+            backdropUrl = ApiUtils.getBackdropUrl(media),
+            logoUrl = ApiUtils.getLogoUrl(media),
+            title = media.title,
+            meta = MediaFormat.metaLine(media),
+            labels = labels,
+            description = MediaFormat.description(media),
+            progress = state.progress,
+            progressLabel = state.progressLabel,
+            credits = credits,
+            peek = 40.dp,
+            belowHint = if (state.similar != null) "More Like This" else null,
+            infoModifier = Modifier.onFocusChanged {
+                if (it.hasFocus) { section = 0; scope.launch { listState.glideTo(0) } }
+            },
+            actions = {
+                val resume = state.resumeMs > 0
+                PillButton(if (resume) "Resume" else "Play", { navigator.player(media.id, state.resumeMs) },
+                    icon = Icons.Filled.PlayArrow, focusRequester = play)
+                if (resume) {
+                    PillButton("Play from beginning", { navigator.player(media.id, 0, fromStart = true) }, icon = Icons.Filled.Replay)
+                }
+                state.inMyList?.let { inList ->
+                    PillButton(if (inList) "In My List" else "My List", onMyList,
+                        icon = if (inList) Icons.Filled.Check else Icons.Filled.Add)
+                }
+                com.homeflix.tv.presentation.ui.RateButton(state.rating, onRate)
+                comingSoon?.let { cs ->
+                    ComingSoonActions(cs, { navigator.comingSoon(cs.key) }, csVm::toggleNotify)
                 }
             }
+        ) {
             state.similar?.let { row ->
                 item(key = "similar") {
                     TileRow(
@@ -157,15 +148,14 @@ private fun DetailsContent(media: Media, state: DetailsState, navigator: AppNavi
                         registry = registry,
                         actions = navigator,
                         onTileFocused = {},
+                        topPadding = 4.dp,
                         modifier = Modifier.onFocusChanged {
                             if (it.hasFocus) { section = 1; scope.launch { listState.glideTo(1) } }
                         }
                     )
                 }
             }
-            item(key = "pad") { Spacer(Modifier.height(220.dp)) }
         }
-    }
-    SubPageTopBar(navigator, visible = section == 0 && !immersive)
+    SubPageTopBar(navigator, visible = section == 0)
     }
 }

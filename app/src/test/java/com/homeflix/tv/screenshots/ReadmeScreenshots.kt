@@ -58,7 +58,7 @@ import com.homeflix.tv.presentation.shell.FeedPage
 import com.homeflix.tv.presentation.shell.ShellController
 import com.homeflix.tv.presentation.shell.ShellTab
 import com.homeflix.tv.presentation.ui.ContentRow
-import com.homeflix.tv.presentation.ui.DetailHeader
+import com.homeflix.tv.presentation.ui.DetailPage
 import com.homeflix.tv.presentation.ui.Feed
 import com.homeflix.tv.presentation.ui.LocalPreviewPlayer
 import com.homeflix.tv.presentation.ui.PillButton
@@ -193,20 +193,24 @@ class ReadmeScreenshots {
             CompositionLocalProvider(LocalPreviewPlayer provides preview) {
                 val play = remember { FocusRequester() }
                 Box(Modifier.fillMaxSize()) {
-                    DetailHeader(
-                        previewKey = "d", previewUrl = null, previewActive = false,
+                    DetailPage(
+                        listState = androidx.compose.foundation.lazy.rememberLazyListState(),
+                        atTop = true,
+                        previewKey = "d", previewUrl = null,
                         backdropUrl = "http://mock/backdrop/Glass Orchard", logoUrl = null, title = "Glass Orchard",
                         meta = "Movie  •  Drama  •  2025  •  2h 4m  •  PG-13",
+                        labels = listOf("4K", "Dolby Vision", "Dolby Atmos", "5.1", "CC"),
                         description = "When the last orchard on the coast is sold, three siblings come home for one final harvest, and the secrets buried under the trees.",
                         progress = 0.42f, progressLabel = "1h 12m left",
                         credits = listOf("Starring: Ana Reyes, Tom Hale, Mira Okafor", "Director: J. Lindqvist"),
-                        peek = androidx.compose.ui.unit.Dp(0f), belowHint = "More Like This"
-                    ) {
-                        PillButton("Resume", {}, icon = Icons.Filled.PlayArrow, focusRequester = play)
-                        PillButton("Play from beginning", {}, icon = Icons.Filled.Replay)
-                        PillButton("My List", {}, icon = Icons.Filled.Add)
-                        RateButton(1) {}
-                    }
+                        belowHint = "More Like This",
+                        actions = {
+                            PillButton("Resume", {}, icon = Icons.Filled.PlayArrow, focusRequester = play)
+                            PillButton("Play from beginning", {}, icon = Icons.Filled.Replay)
+                            PillButton("My List", {}, icon = Icons.Filled.Add)
+                            RateButton(1) {}
+                        }
+                    ) {}
                 }
                 androidx.compose.runtime.LaunchedEffect(Unit) {
                     androidx.compose.runtime.withFrameNanos { }
