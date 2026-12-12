@@ -30,7 +30,7 @@ class ScreensaverPlayer(context: Context, private val withSound: Boolean) {
     sealed interface State {
         data object Idle : State
         data object Loading : State
-        /** Frames are on screen. */
+        /** Its first frame is ready on screen (paused until [start], or playing). */
         data object Playing : State
         data object Ended : State
         data object Failed : State
@@ -49,9 +49,12 @@ class ScreensaverPlayer(context: Context, private val withSound: Boolean) {
             .setCache(PreviewPlayer.sharedCache(context))
             .setUpstreamDataSourceFactory(upstream)
             .setFlags(CacheDataSource.FLAG_IGNORE_CACHE_ON_ERROR)
+        // Enough buffer that a trailer never stalls mid-play (the old 0.7 s start
+        // buffer stuttered); it fills while the backdrop shows, so starts stay quick.
         val load = DefaultLoadControl.Builder()
-            .setBufferDurationsMs(2_000, 10_000, 700, 1_500)
-            .setTargetBufferBytes(10 * 1024 * 1024)
+            .setBufferDurationsMs(6_000, 20_000, 2_000, 4_000)
+            .setTargetBufferBytes(24 * 1024 * 1024)
+            .setPrioritizeTimeOverSizeThresholds(false)
             .build()
         ExoPlayer.Builder(context)
             .setLoadControl(load)
@@ -86,13 +89,19 @@ class ScreensaverPlayer(context: Context, private val withSound: Boolean) {
         })
     }
 
-    /** Plays [url] from [startSec] (a trailer's highlight) on the attached surface. */
-    fun play(url: String, startSec: Double) {
+    /**
+     * Loads [url] at [startSec] (a trailer's highlight) paused: it buffers and
+     * its first frame is drawn ([State.Playing]) while the backdrop still
+     * shows, and [start] then plays it with no wait.
+     */
+    fun load(url: String, startSec: Double) {
         _state.value = State.Loading
         player.setMediaItem(MediaItem.fromUri(url), (startSec * 1_000).toLong().coerceAtLeast(0))
-        player.playWhenReady = true
+        player.playWhenReady = false
         player.prepare()
     }
+
+    fun start() { player.playWhenReady = true }
 
     /** Fades out over ~0.5 s then stops (so sound never cuts off mid-word). */
     suspend fun fadeOutAndStop() {

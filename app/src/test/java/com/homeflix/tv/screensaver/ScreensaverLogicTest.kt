@@ -28,6 +28,22 @@ class ScreensaverLogicTest {
     }
 
     @Test
+    fun waitsLongerOverAPausedMovieThanWhileBrowsing() {
+        assertEquals(5 * 60_000L, IdlePolicy.delayMs(baseMinutes = 5, paused = false))
+        assertEquals(10 * 60_000L, IdlePolicy.delayMs(baseMinutes = 5, paused = true))
+        assertEquals("never less than a minute", 60_000L, IdlePolicy.delayMs(baseMinutes = 0, paused = false))
+        assertFalse("a short pause while browsing doesn't start it",
+            IdlePolicy.shouldStart(true, true, false, false, idleMs = 90_000, delayMs = IdlePolicy.delayMs(5, false)))
+    }
+
+    @Test
+    fun startAfterChoicesAreMinutes() {
+        assertEquals(5, ScreensaverSettings.DEFAULT_DELAY_MIN)
+        assertTrue(ScreensaverSettings.DEFAULT_DELAY_MIN in ScreensaverSettings.DELAYS_MIN)
+        assertEquals("10 minutes", ScreensaverSettings.delayLabel(10))
+    }
+
+    @Test
     fun badgeSaysWhatKindOfSlideItIs() {
         assertEquals("NEW ON HOMEFLIX", SaverText.badge(slide("a", true)))
         assertEquals("COMING SOON", SaverText.badge(slide("b", true, SaverSlide.KIND_COMING_SOON)))

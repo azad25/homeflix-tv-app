@@ -9,6 +9,8 @@ import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.unit.Density
+import androidx.compose.runtime.collectAsState
+import androidx.compose.ui.graphics.graphicsLayer
 import androidx.core.splashscreen.SplashScreen.Companion.installSplashScreen
 import androidx.activity.ComponentActivity
 import androidx.media3.common.util.UnstableApi
@@ -76,6 +78,11 @@ class MainActivity : ComponentActivity() {
         return super.dispatchTouchEvent(ev)
     }
 
+    override fun onWindowFocusChanged(hasFocus: Boolean) {
+        super.onWindowFocusChanged(hasFocus)
+        screensaver.onWindowFocus(hasFocus) // a dialog is open: its keys don't come through here
+    }
+
     override fun onNewIntent(intent: android.content.Intent) {
         super.onNewIntent(intent)
         setIntent(intent)
@@ -102,7 +109,12 @@ class MainActivity : ComponentActivity() {
                     // and pages opt into their own keyline scrolling (ManualFocusScroll).
                     com.homeflix.tv.presentation.ui.SmoothFocusScroll {
                         Box(Modifier.fillMaxSize().background(Tv.Background)) {
-                            HomeFlixNavigation(previewPlayer = previewPlayer, castController = castController, updater = updater)
+                            // Once the screen saver fully covers the app, the app isn't drawn
+                            // underneath it (its animations would cost the clip frames).
+                            val coveredBySaver = screensaver.covered.collectAsState()
+                            Box(Modifier.fillMaxSize().graphicsLayer { alpha = if (coveredBySaver.value) 0f else 1f }) {
+                                HomeFlixNavigation(previewPlayer = previewPlayer, castController = castController, updater = updater)
+                            }
                             // Over everything: trailers and new arrivals when the TV sits idle.
                             com.homeflix.tv.screensaver.ScreensaverOverlay(screensaver, screensaverSlides, previewPlayer)
                         }

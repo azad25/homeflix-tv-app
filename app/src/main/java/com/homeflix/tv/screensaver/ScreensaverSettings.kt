@@ -16,9 +16,9 @@ class ScreensaverSettings @Inject constructor(@ApplicationContext context: Conte
     private val _enabled = MutableStateFlow(prefs.getBoolean(KEY_ENABLED, true))
     val enabled: StateFlow<Boolean> = _enabled.asStateFlow()
 
-    private val _delaySec = MutableStateFlow(prefs.getInt(KEY_DELAY, DEFAULT_DELAY_SEC).let { if (it in DELAYS_SEC) it else DEFAULT_DELAY_SEC })
-    /** Idle time before the screen saver starts. */
-    val delaySec: StateFlow<Int> = _delaySec.asStateFlow()
+    private val _delayMin = MutableStateFlow(prefs.getInt(KEY_DELAY, DEFAULT_DELAY_MIN).let { if (it in DELAYS_MIN) it else DEFAULT_DELAY_MIN })
+    /** Minutes with no remote presses before the screen saver starts (doubled over a paused movie). */
+    val delayMin: StateFlow<Int> = _delayMin.asStateFlow()
 
     private val _sound = MutableStateFlow(prefs.getBoolean(KEY_SOUND, true))
     /** On by default, at a lower volume than a movie; Settings can turn it off for late nights. */
@@ -27,21 +27,22 @@ class ScreensaverSettings @Inject constructor(@ApplicationContext context: Conte
     fun setEnabled(on: Boolean) { prefs.edit().putBoolean(KEY_ENABLED, on).apply(); _enabled.value = on }
     fun setSound(on: Boolean) { prefs.edit().putBoolean(KEY_SOUND, on).apply(); _sound.value = on }
 
-    /** Steps through [DELAYS_SEC] (30 s → 1 min → 2 min → 5 min → 10 min → 30 s). */
+    /** Steps through [DELAYS_MIN] (3 → 5 → 10 → 15 → 30 → 3 minutes). */
     fun nextDelay() {
-        val i = DELAYS_SEC.indexOf(_delaySec.value)
-        val next = DELAYS_SEC[(i + 1) % DELAYS_SEC.size]
+        val i = DELAYS_MIN.indexOf(_delayMin.value)
+        val next = DELAYS_MIN[(i + 1) % DELAYS_MIN.size]
         prefs.edit().putInt(KEY_DELAY, next).apply()
-        _delaySec.value = next
+        _delayMin.value = next
     }
 
     companion object {
-        val DELAYS_SEC = listOf(30, 60, 120, 300, 600)
-        const val DEFAULT_DELAY_SEC = 60
+        val DELAYS_MIN = listOf(3, 5, 10, 15, 30)
+        const val DEFAULT_DELAY_MIN = 5
         private const val KEY_ENABLED = "enabled"
-        private const val KEY_DELAY = "delay_sec"
+        // A new key: the old seconds setting (30 s to 10 min, default 1 min) started far too soon.
+        private const val KEY_DELAY = "delay_min"
         private const val KEY_SOUND = "sound"
 
-        fun delayLabel(sec: Int): String = if (sec < 60) "$sec seconds" else if (sec == 60) "1 minute" else "${sec / 60} minutes"
+        fun delayLabel(min: Int): String = "$min minutes"
     }
 }
