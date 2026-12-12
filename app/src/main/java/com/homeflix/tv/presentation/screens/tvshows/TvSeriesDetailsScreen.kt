@@ -7,12 +7,10 @@ import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.PaddingValues
-import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
-import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.LazyRow
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.lazy.rememberLazyListState
@@ -55,9 +53,8 @@ import com.homeflix.tv.presentation.navigation.AppNavigator
 import com.homeflix.tv.presentation.shell.ErrorState
 import com.homeflix.tv.presentation.shell.LoadingState
 import com.homeflix.tv.presentation.shell.SubPageTopBar
-import com.homeflix.tv.presentation.ui.DetailHeader
+import com.homeflix.tv.presentation.ui.DetailPage
 import com.homeflix.tv.presentation.ui.LocalPreviewPlayer
-import com.homeflix.tv.presentation.ui.ManualFocusScroll
 import com.homeflix.tv.presentation.ui.MediaFormat
 import com.homeflix.tv.presentation.ui.PillButton
 import com.homeflix.tv.presentation.ui.PreviewLifecycle
@@ -130,50 +127,49 @@ private fun SeriesContent(series: TvSeries, state: SeriesState, navigator: AppNa
     }
 
     Box(Modifier.fillMaxSize()) {
-    ManualFocusScroll {
-        LazyColumn(state = listState, modifier = Modifier.fillMaxSize()) {
-            item(key = "header") {
-                val resume = state.resume
-                DetailHeader(
-                    previewKey = "series:${series.id}",
-                    // Series have no trailer of their own: preview the newest uploaded episode.
-                    previewUrl = (state.previewEpisodeId ?: state.resume?.episodeId ?: state.firstEpisodeId)
-                        ?.let { com.homeflix.tv.util.ApiUtils.getPreviewClipUrl(it) },
-                    previewActive = section == 0,
-                    backdropUrl = tile.backdropUrl,
-                    logoUrl = tile.logoUrl,
-                    title = series.title,
-                    meta = tile.meta,
-                    description = tile.description,
-                    progress = resume?.progress,
-                    progressLabel = resume?.let { MediaFormat.episodeLabel(it.season, it.episode, null) },
-                    peek = 150.dp,
-                    modifier = Modifier.onFocusChanged {
-                        if (it.hasFocus) { section = 0; scope.launch { listState.glideTo(0) } }
+        val resume = state.resume
+        DetailPage(
+            listState = listState,
+            atTop = section == 0,
+            previewKey = "series:${series.id}",
+            // Series have no trailer of their own: preview the newest uploaded episode.
+            previewUrl = (state.previewEpisodeId ?: state.resume?.episodeId ?: state.firstEpisodeId)
+                ?.let { com.homeflix.tv.util.ApiUtils.getPreviewClipUrl(it) },
+            backdropUrl = tile.backdropUrl,
+            logoUrl = tile.logoUrl,
+            title = series.title,
+            meta = tile.meta,
+            labels = state.labels,
+            description = tile.description,
+            progress = resume?.progress,
+            progressLabel = resume?.let { MediaFormat.episodeLabel(it.season, it.episode, null) },
+            peek = 96.dp,
+            infoModifier = Modifier.onFocusChanged {
+                if (it.hasFocus) { section = 0; scope.launch { listState.glideTo(0) } }
+            },
+            actions = {
+                if (resume != null) {
+                    PillButton(
+                        "Resume " + MediaFormat.episodeLabel(resume.season, resume.episode, null),
+                        { navigator.player(resume.episodeId, resume.positionMs) },
+                        icon = Icons.Filled.PlayArrow, focusRequester = play
+                    )
+                    state.firstEpisodeId?.let { first ->
+                        PillButton("Play from S1:E1", { navigator.player(first, 0, fromStart = true) }, icon = Icons.Filled.Replay)
                     }
-                ) {
-                    if (resume != null) {
-                        PillButton(
-                            "Resume " + MediaFormat.episodeLabel(resume.season, resume.episode, null),
-                            { navigator.player(resume.episodeId, resume.positionMs) },
-                            icon = Icons.Filled.PlayArrow, focusRequester = play
-                        )
-                        state.firstEpisodeId?.let { first ->
-                            PillButton("Play from S1:E1", { navigator.player(first, 0, fromStart = true) }, icon = Icons.Filled.Replay)
-                        }
-                    } else {
-                        PillButton("Play", { state.firstEpisodeId?.let { navigator.player(it, 0) } },
-                            icon = Icons.Filled.PlayArrow, focusRequester = play)
-                    }
-                    state.inMyList?.let { inList ->
-                        PillButton(if (inList) "In My List" else "My List", onMyList,
-                            icon = if (inList) Icons.Filled.Check else Icons.Filled.Add)
-                    }
-                    com.homeflix.tv.presentation.ui.RateButton(state.rating, onRate)
-                    // A new season on the way: its trailer and Notify Me.
-                    comingSoon?.let { cs -> ComingSoonActions(cs, { navigator.comingSoon(cs.key) }, csVm::toggleNotify) }
+                } else {
+                    PillButton("Play", { state.firstEpisodeId?.let { navigator.player(it, 0) } },
+                        icon = Icons.Filled.PlayArrow, focusRequester = play)
                 }
+                state.inMyList?.let { inList ->
+                    PillButton(if (inList) "In My List" else "My List", onMyList,
+                        icon = if (inList) Icons.Filled.Check else Icons.Filled.Add)
+                }
+                com.homeflix.tv.presentation.ui.RateButton(state.rating, onRate)
+                // A new season on the way: its trailer and Notify Me.
+                comingSoon?.let { cs -> ComingSoonActions(cs, { navigator.comingSoon(cs.key) }, csVm::toggleNotify) }
             }
+        ) {
             if (state.seasons.size > 1) {
                 item(key = "seasons") {
                     SeasonPicker(
@@ -197,14 +193,14 @@ private fun SeriesContent(series: TvSeries, state: SeriesState, navigator: AppNa
                         onTileFocused = { savedFocus = it },
                         topPadding = 6.dp,
                         modifier = Modifier.onFocusChanged {
-                            if (it.hasFocus) { section = idx; scope.launch { listState.glideTo(idx) } }
+                            // Episodes sit right under the season chips (the chips stay
+                            // in view) rather than jumping to the top on their own.
+                            if (it.hasFocus) { section = idx; scope.launch { listState.glideTo(if (idx == 2) 1 else idx) } }
                         }
                     )
                 }
             }
-            item(key = "pad") { Spacer(Modifier.height(240.dp)) }
         }
-    }
     SubPageTopBar(navigator, visible = section == 0)
     }
 }

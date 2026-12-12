@@ -13,6 +13,7 @@ import com.homeflix.tv.util.ApiUtils
 import dagger.hilt.android.lifecycle.HiltViewModel
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.async
+import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
@@ -38,7 +39,9 @@ data class SeriesState(
     /** The newest uploaded episode: its preview clip is the show's trailer. */
     val previewEpisodeId: Int? = null,
     /** Thumbs rating of the whole show (see Thumbs); null while loading. */
-    val rating: Int? = null
+    val rating: Int? = null,
+    /** Quality labels ("4K", "HDR", "5.1"), read from one of the show's episodes. */
+    val labels: List<String> = emptyList()
 )
 
 @HiltViewModel
@@ -84,6 +87,15 @@ class TvSeriesDetailsViewModel @Inject constructor(
             seasons.firstOrNull()?.seasonNumber?.let { first ->
                 val eps = episodes(seriesId, first)
                 _state.update { it.copy(firstEpisodeId = eps.firstOrNull()?.id) }
+            }
+            // Quality labels come from an episode's file (the newest one when known).
+            launch {
+                delay(400) // let the page settle first; this is a nice-to-have
+                val epId = _state.value.previewEpisodeId ?: resume?.episodeId ?: _state.value.firstEpisodeId ?: return@launch
+                val media = runCatching { withTimeoutOrNull(6_000) { repo.getMediaById(epId.toString()).first().getOrNull() } }.getOrNull()
+                    ?: return@launch
+                val labels = com.homeflix.tv.presentation.ui.QualityLabels.of(media).filter { it != "CC" }
+                if (labels.isNotEmpty()) _state.update { it.copy(labels = labels) }
             }
         }
     }

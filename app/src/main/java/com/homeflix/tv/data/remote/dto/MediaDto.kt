@@ -68,6 +68,14 @@ data class MediaDto(
     val resolution: String? = null,
     val codec: String? = null,
     val bitrate: Int? = null,
+    @SerializedName("video_codec") val videoCodec: String? = null,
+    @SerializedName("audio_codec") val audioCodec: String? = null,
+    @SerializedName("audio_channels") val audioChannels: Int? = null,
+    @SerializedName("video_width") val videoWidth: Int? = null,
+    @SerializedName("video_height") val videoHeight: Int? = null,
+    @SerializedName("video_bit_depth") val videoBitDepth: Int? = null,
+    /** Display tags from the file name, e.g. "4K", "HDR10", "Dolby Vision", "Dolby Atmos". */
+    @SerializedName("quality_tags") val qualityTags: List<String>? = null,
     
     // Assets
     @SerializedName("thumbnail_path")
@@ -196,6 +204,13 @@ fun MediaDto.toDomain(): Media {
         resolution = resolution,
         codec = codec,
         bitrate = bitrate,
+        videoCodec = videoCodec,
+        audioCodec = audioCodec,
+        audioChannels = audioChannels ?: 0,
+        videoWidth = videoWidth ?: 0,
+        videoHeight = videoHeight ?: 0,
+        videoBitDepth = videoBitDepth ?: 0,
+        qualityTags = qualityTags ?: emptyList(),
         thumbnailPath = thumbnailPath,
         previewPath = previewPath,
         previewClipPath = previewClipPath,

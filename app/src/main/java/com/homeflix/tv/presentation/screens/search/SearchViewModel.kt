@@ -43,6 +43,8 @@ class SearchViewModel @Inject constructor(
     val state: StateFlow<SearchState> = _state.asStateFlow()
     private var recommendations: List<Tile> = emptyList()
     private var series: List<TvSeries> = emptyList()
+    /** Movies loaded for recommendations, kept so a genre tap still shows movies when the server's genre list fails. */
+    private var knownMovies: List<com.homeflix.tv.domain.model.Media> = emptyList()
     private var job: Job? = null
 
     /** A failed load must degrade to "no results", never crash the app. */
@@ -68,8 +70,10 @@ class SearchViewModel @Inject constructor(
             val latest = async { safe(8_000) { repo.getMovies(limit = 40).first().getOrNull() }.orEmpty() }
             val shows = async { safe(10_000) { repo.getTvSeries() }.orEmpty() }
             series = shows.await().distinctBy { it.id }
-            val movies = (trending.await() + latest.await().sortedByDescending { it.createdAt?.time ?: 0 })
-                .distinctBy { it.id }.take(24)
+            val allMovies = (trending.await() + latest.await().sortedByDescending { it.createdAt?.time ?: 0 })
+                .distinctBy { it.id }
+            knownMovies = allMovies
+            val movies = allMovies.take(24)
             recommendations = (movies.map { Tiles.movie(it, "r") } + series.take(8).map { Tiles.series(it, "rs") })
                 .distinctBy { it.key }
             if (_state.value.query.isBlank() && _state.value.genre == null) {
@@ -114,13 +118,51 @@ class SearchViewModel @Inject constructor(
         job?.cancel()
         _state.update { it.copy(genre = genre, query = "", loading = true, title = genre) }
         job = viewModelScope.launch(guard) {
-            val movies = safe(8_000) { repo.getMediaByGenre(genre, 40, 0).first().getOrNull() }.orEmpty()
-            val shows = series.filter { s -> s.genres.any { it.contains(genre, ignoreCase = true) } }
+            val fromServer = safe(8_000) { repo.getMediaByGenre(genre, 40, 0).first().getOrNull() }.orEmpty()
+                .filter { it.seriesId == null }
+            // Older servers failed the genre query and sent nothing; fall back to
+            // the movies already loaded so a genre never shows series alone.
+            val movies = fromServer.ifEmpty { knownMovies.filter { m -> GenreMatch.matches(genre, m.genres.map { it.name } + m.genreNames) } }
+            val shows = series.filter { s -> GenreMatch.matches(genre, s.genres) }
             // The server can list a title twice; duplicate keys crash a lazy grid.
             val tiles = (movies.map { m -> Tiles.movie(m, "g") } + shows.map { s -> Tiles.series(s, "gs") }).distinctBy { it.key }
             _state.update {
                 it.copy(results = tiles, title = if (tiles.isEmpty()) "Nothing in $genre yet" else genre, loading = false)
             }
+        }
+    }
+}
+
+/**
+ * Genre names differ between movies and shows (TMDB uses "Science Fiction" for
+ * movies but "Sci-Fi & Fantasy" and "Action & Adventure" for shows), so match
+ * on words, with a few aliases.
+ */
+internal object GenreMatch {
+    // Movie (TMDB) and series genre names differ: "Science Fiction" vs "Sci-Fi & Fantasy",
+    // "War" vs "War & Politics". Each group lists names that mean the same thing.
+    private val groups = listOf(
+        listOf("science fiction", "sci fi", "scifi"),
+        listOf("war", "war & politics"),
+        listOf("action", "action & adventure"),
+        listOf("adventure", "action & adventure")
+    )
+
+    private fun norm(s: String) = s.lowercase().replace(Regex("[^a-z0-9& ]"), " ").replace(Regex("\\s+"), " ").trim()
+
+    private fun parts(s: String) = norm(s).split(" & ").map { it.trim() }.filter { it.isNotEmpty() }
+
+    private fun expand(term: String): Set<String> =
+        (listOf(term) + groups.filter { term in it }.flatten()).toSet()
+
+    /** True when any of [names] is the tapped [genre], an alias of it, or shares a part ("Sci-Fi & Fantasy" ⇄ "Science Fiction"). */
+    fun matches(genre: String, names: List<String>): Boolean {
+        val g = norm(genre)
+        if (g.isEmpty()) return false
+        val wanted = (listOf(g) + parts(g)).flatMap(::expand).toSet()
+        return names.any { raw ->
+            val n = norm(raw)
+            n.isNotEmpty() && (listOf(n) + parts(n)).any { it in wanted }
         }
     }
 }

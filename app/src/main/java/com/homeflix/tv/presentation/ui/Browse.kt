@@ -30,6 +30,8 @@ import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.LazyListState
+import androidx.compose.runtime.key
+import androidx.compose.foundation.lazy.LazyListPrefetchStrategy
 import androidx.compose.foundation.lazy.LazyRow
 import androidx.compose.foundation.lazy.itemsIndexed
 import androidx.compose.foundation.lazy.rememberLazyListState
@@ -388,13 +390,16 @@ fun BrowseTile(
 
 private val InfoBlockHeight = 66.dp
 
+/** Tiles a row composes ahead of time as it scrolls into view (about one screen width of posters). */
+private const val RowPrefetchCount = 7
+
 /**
  * A titled row whose focused tile is pinned to the left keyline while the row
  * glides underneath it. The focused title's meta line and synopsis show below
  * the row (Netflix 2025 layout); the space is reserved on every row so rows
  * never change height and vertical scrolling stays perfectly smooth.
  */
-@OptIn(ExperimentalComposeUiApi::class)
+@OptIn(ExperimentalComposeUiApi::class, ExperimentalFoundationApi::class)
 @UnstableApi
 @Composable
 fun TileRow(
@@ -406,7 +411,14 @@ fun TileRow(
     modifier: Modifier = Modifier,
     topPadding: Dp = 18.dp
 ) {
-    val state = rememberSaveable(row.id, saver = LazyListState.Saver) { LazyListState() }
+    // Nested prefetch: while the page scrolls toward this row, compose and start
+    // loading its first tiles in idle frame time, so a ▼ lands on a ready row
+    // instead of building ~7 tiles (and decoding their posters) in one frame.
+    // Saved per row (as before) so a row keeps its scroll spot when you come back.
+    val state = key(row.id) {
+        rememberLazyListState(prefetchStrategy = remember { LazyListPrefetchStrategy(nestedPrefetchItemCount = RowPrefetchCount) })
+    }
+    val throttle = remember { Modifier.throttleKeyRepeat() }
     val scope = rememberCoroutineScope()
     val context = LocalContext.current
     val density = LocalDensity.current
@@ -445,7 +457,7 @@ fun TileRow(
                         }
                     }
                     .focusGroup()
-                    .throttleKeyRepeat()
+                    .then(throttle)
             ) {
                 itemsIndexed(tiles, key = { _, t -> t.key }, contentType = { _, _ -> row.style }) { index, tile ->
                     val focusKey = "${row.id}|${tile.key}"
@@ -683,10 +695,28 @@ fun BrowseFeed(
     val scope = rememberCoroutineScope()
     val heroes = remember(feed) { feed.heroList }
     val hasHero = heroes.isNotEmpty()
+    // Built once per feed, not on every focus move (this recomposes on each ▲/▼).
+    val rows = remember(feed) { feed.rows.distinctBy { it.id } }
+    val verticalThrottle = remember { Modifier.throttleKeyRepeat(minIntervalMs = 120L, verticalOnly = true) }
+    val context = LocalContext.current
+    val density = LocalDensity.current
+    // Warm the posters of the row below the focused one, so ▼ shows art at once.
+    LaunchedEffect(activeSection, rows) {
+        delay(150) // only once focus rests on a row
+        val next = rows.getOrNull(activeSection + 1 - if (hasHero) 1 else 0) ?: return@LaunchedEffect
+        val h = tileHeightFor(next.style)
+        val landscape = next.style == RowStyle.LANDSCAPE || next.style == RowStyle.CHANNEL || next.style == RowStyle.COMING
+        val w = with(density) { (if (landscape) landscapeWidth(h) else posterWidth(h)).roundToPx() }
+        val hp = with(density) { h.roundToPx() }
+        next.tiles.take(RowPrefetchCount).forEach { t ->
+            val url = if (landscape) t.backdropUrl else t.posterUrl
+            if (url.isNotBlank()) context.imageLoader.enqueue(ImageRequest.Builder(context).data(url).size(w, hp).build())
+        }
+    }
     ManualFocusScroll {
         LazyColumn(
             state = listState,
-            modifier = modifier.fillMaxSize().background(Tv.Background),
+            modifier = modifier.fillMaxSize().background(Tv.Background).then(verticalThrottle),
             contentPadding = PaddingValues(bottom = 200.dp)
         ) {
             if (hasHero) {
@@ -707,7 +737,7 @@ fun BrowseFeed(
                     )
                 }
             }
-            itemsIndexed(feed.rows.distinctBy { it.id }, key = { _, r -> r.id }, contentType = { _, r -> r.style }) { i, row ->
+            itemsIndexed(rows, key = { _, r -> r.id }, contentType = { _, r -> r.style }) { i, row ->
                 val section = i + if (hasHero) 1 else 0
                 TileRow(
                     row = row,
