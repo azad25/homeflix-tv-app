@@ -198,7 +198,7 @@ private fun ScreensaverSection() {
     val saver = com.homeflix.tv.screensaver.LocalScreensaver.current ?: return
     val settings = saver.settings
     val on by settings.enabled.collectAsState()
-    val delaySec by settings.delaySec.collectAsState()
+    val delayMin by settings.delayMin.collectAsState()
     val sound by settings.sound.collectAsState()
     Text("Screen saver", color = Tv.TextSecondary, fontSize = 16.sp, fontWeight = FontWeight.SemiBold,
         modifier = Modifier.padding(top = 18.dp))
@@ -211,7 +211,8 @@ private fun ScreensaverSection() {
     if (on) {
         SettingRow(
             title = "Start after",
-            value = com.homeflix.tv.screensaver.ScreensaverSettings.delayLabel(delaySec),
+            value = com.homeflix.tv.screensaver.ScreensaverSettings.delayLabel(delayMin),
+            subtitle = "With no remote presses. Twice as long when a movie is paused.",
             onClick = settings::nextDelay
         )
         SettingRow(

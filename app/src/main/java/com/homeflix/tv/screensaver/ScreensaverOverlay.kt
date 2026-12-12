@@ -2,6 +2,7 @@ package com.homeflix.tv.screensaver
 
 import android.graphics.Matrix
 import android.view.TextureView
+import androidx.compose.animation.AnimatedContent
 import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.animation.Crossfade
 import androidx.compose.animation.core.Animatable
@@ -10,18 +11,16 @@ import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.animation.core.tween
 import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
+import androidx.compose.animation.slideInVertically
+import androidx.compose.animation.togetherWith
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
-import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
-import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
-import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
-import androidx.compose.foundation.layout.offset
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
@@ -33,7 +32,6 @@ import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
-import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberUpdatedState
@@ -42,8 +40,13 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.draw.clipToBounds
+import androidx.compose.ui.draw.drawBehind
+import androidx.compose.ui.draw.shadow
+import androidx.compose.ui.geometry.CornerRadius
+import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.TransformOrigin
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalView
@@ -65,35 +68,39 @@ import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.isActive
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withTimeoutOrNull
-import java.text.SimpleDateFormat
-import java.util.Date
-import java.util.Locale
 
 /**
  * The Netflix-style screen saver, drawn over the whole app while
  * [ScreensaverController.showing]. Each slide is an upcoming trailer or a
- * clip of a movie just added: its backdrop drifts in slowly (Ken Burns),
- * then the clip fades in over it. The poster, title logo and a "Coming soon"
- * or "New on HomeFlix" pill sit at the bottom and swap sides every slide
- * (gentler on OLED panels), the next titles wait in a small "Up next" rail,
- * and the HomeFlix logo and a clock stay at the top. After [MAX_RUN_MS] it
- * settles into a quiet logo-only screen and lets the TV's own sleep timer work.
+ * clip of a movie just added: its backdrop drifts in slowly, then the clip
+ * takes over full screen. The poster, title logo, a small HomeFlix mark and a
+ * "Coming soon" / "New on HomeFlix" line sit at the bottom left; the longer
+ * text steps back while the clip plays and returns near its end. After
+ * [MAX_RUN_MS] it fades to black and lets the TV's own sleep timer work.
+ *
+ * Smoothness: the clip plays on a TextureView that is never faded or scaled;
+ * the backdrop above it fades out instead and stops moving once the clip
+ * shows, the progress bar is drawn without recomposing, and the app
+ * underneath isn't drawn while covered ([ScreensaverController.covered]).
  */
 @UnstableApi
 @Composable
 fun ScreensaverOverlay(controller: ScreensaverController, repository: ScreensaverRepository, previewPlayer: PreviewPlayer) {
     val showing by controller.showing.collectAsState()
-    AnimatedVisibility(showing, enter = fadeIn(tween(900)), exit = fadeOut(tween(250))) {
+    AnimatedVisibility(showing, enter = fadeIn(tween(FADE_IN_MS)), exit = fadeOut(tween(250))) {
         ScreensaverScreen(controller, repository, previewPlayer)
     }
 }
 
+private const val FADE_IN_MS = 900
 private const val MAX_RUN_MS = 30 * 60_000L
-private const val ART_LEAD_MS = 1_800L      // the backdrop shows alone before the clip fades in
-private const val STILL_SLIDE_MS = 11_000L  // a slide with no clip
+private const val ART_LEAD_MS = 2_500L      // the backdrop shows alone before the clip takes over
+private const val STILL_SLIDE_MS = 12_000L  // a slide with no clip
 private const val MAX_CLIP_MS = 45_000L     // a clip with no set length
 private const val FIRST_FRAME_WAIT_MS = 8_000L
-private const val VIDEO_FADE_MS = 700
+private const val DETAILS_MS = 7_000L       // the longer text shows this long once the clip starts…
+private const val DETAILS_AGAIN_MS = 6_000L // …and comes back this long before it ends
+private const val ART_FADE_MS = 800
 
 @UnstableApi
 @Composable
@@ -107,14 +114,22 @@ private fun ScreensaverScreen(controller: ScreensaverController, repository: Scr
         previewPlayer.suspendForScreensaver()
         onDispose { previewPlayer.resumeAfterScreensaver() }
     }
+    // Once faded in, the app underneath stops being drawn.
+    LaunchedEffect(Unit) { delay(FADE_IN_MS + 50L); controller.setCovered(true) }
+    DisposableEffect(Unit) { onDispose { controller.setCovered(false) } }
+
     val player = remember(sound) { ScreensaverPlayer(context.applicationContext, sound) }
     DisposableEffect(player) { onDispose { player.release() } }
 
     var slides by remember { mutableStateOf(repository.cachedSlides()) }
-    LaunchedEffect(Unit) { repository.slides().takeIf { it.isNotEmpty() }?.let { slides = it } }
+    LaunchedEffect(Unit) {
+        val fresh = repository.slides()
+        if (fresh.isNotEmpty()) slides = fresh
+        else if (slides.isEmpty()) controller.hide() // nothing to show (server unreachable): stay in the app
+    }
     val latest by rememberUpdatedState(slides)
 
-    // Keep the TV awake while slides play; at rest the TV may sleep on its own timer.
+    // Keep the TV awake while slides play; after a long while, fade to black and let it sleep.
     var resting by remember { mutableStateOf(false) }
     LaunchedEffect(Unit) { delay(MAX_RUN_MS); resting = true }
     val view = LocalView.current
@@ -123,46 +138,50 @@ private fun ScreensaverScreen(controller: ScreensaverController, repository: Scr
         onDispose { view.keepScreenOn = false }
     }
 
-    var index by remember { mutableIntStateOf(0) }
-    var slideNo by remember { mutableIntStateOf(0) }
     var slide by remember { mutableStateOf<SaverSlide?>(null) }
-    var videoOn by remember { mutableStateOf(false) }
+    var artVisible by remember { mutableStateOf(true) }
+    var details by remember { mutableStateOf(true) }
     val progress = remember { Animatable(0f) }
 
     LaunchedEffect(slides.isNotEmpty(), resting, player) {
         if (latest.isEmpty() || resting) {
-            videoOn = false
             player.stop()
             slide = null
             return@LaunchedEffect
         }
-        index = latest.indices.random() // a different first title each time
+        var index = latest.indices.random() // a different first title each time
         while (isActive) {
             val list = latest
             val s = list[index % list.size]
             slide = s
-            slideNo++
-            videoOn = false
+            artVisible = true
+            details = true
             progress.snapTo(0f)
             val url = s.videoUrl
             var shown = false
             if (videoAllowed && url != null) {
+                player.load(url, s.videoStart) // buffers, paused, while the backdrop shows
                 delay(ART_LEAD_MS)
-                player.play(url, s.videoStart)
                 val first = withTimeoutOrNull(FIRST_FRAME_WAIT_MS) {
                     player.state.first { it != ScreensaverPlayer.State.Loading && it != ScreensaverPlayer.State.Idle }
                 }
                 if (first == ScreensaverPlayer.State.Playing) {
                     shown = true
-                    videoOn = true
+                    player.start()
+                    artVisible = false
                     val length = if (s.videoDuration > 0) (s.videoDuration * 1_000).toLong() else MAX_CLIP_MS
                     val bar = launch { progress.animateTo(1f, tween(length.toInt(), easing = LinearEasing)) }
+                    val text = launch {
+                        delay(DETAILS_MS); details = false
+                        if (length > DETAILS_MS + DETAILS_AGAIN_MS * 2) { delay(length - DETAILS_MS - DETAILS_AGAIN_MS); details = true }
+                    }
                     withTimeoutOrNull(length) {
                         player.state.first { it == ScreensaverPlayer.State.Ended || it == ScreensaverPlayer.State.Failed }
                     }
-                    bar.cancel()
-                    videoOn = false              // the art fades back in under the clip
-                    delay(VIDEO_FADE_MS.toLong())
+                    bar.cancel(); text.cancel()
+                    details = true
+                    artVisible = true            // the backdrop fades back in over the clip
+                    delay(ART_FADE_MS.toLong())
                     player.fadeOutAndStop()
                 } else {
                     player.stop()
@@ -179,66 +198,65 @@ private fun ScreensaverScreen(controller: ScreensaverController, repository: Scr
 
     Box(Modifier.fillMaxSize().background(Color.Black)) {
         val s = slide
-        if (s == null) {
-            RestingLogo(dim = resting)
-        } else {
-            Crossfade(targetState = s, animationSpec = tween(1_100), label = "saverArt") { SlideArt(it, slideNo) }
-            SaverVideo(player, videoOn)
-            Scrims()
-            val onLeft = slideNo % 2 == 1
-            Crossfade(targetState = s to onLeft, animationSpec = tween(700), label = "saverInfo") { (shownSlide, left) ->
-                Box(Modifier.fillMaxSize()) {
-                    SlideInfo(shownSlide, progress.value, Modifier.align(if (left) Alignment.BottomStart else Alignment.BottomEnd))
-                    UpNext(
-                        upNext(latest, index),
-                        Modifier.align(if (left) Alignment.BottomEnd else Alignment.BottomStart)
-                    )
+        if (s != null) {
+            // The clip, underneath; never faded or scaled itself (that costs frames on TV GPUs).
+            SaverVideo(player)
+            val artAlpha by animateFloatAsState(if (artVisible) 1f else 0f, tween(ART_FADE_MS), label = "saverArt")
+            if (artAlpha > 0f) {
+                Box(Modifier.fillMaxSize().graphicsLayer { alpha = artAlpha }) {
+                    Crossfade(targetState = s, animationSpec = tween(1_000), label = "saverArtSlide") { SlideArt(it, moving = artVisible) }
                 }
             }
+            Scrims()
+            AnimatedContent(
+                targetState = s,
+                transitionSpec = {
+                    (fadeIn(tween(700, delayMillis = 250)) + slideInVertically(tween(700, delayMillis = 250)) { it / 10 })
+                        .togetherWith(fadeOut(tween(300)))
+                },
+                modifier = Modifier.align(Alignment.BottomStart),
+                label = "saverInfo"
+            ) { shownSlide ->
+                SlideInfo(shownSlide, details, { progress.value })
+            }
         }
-        TopBar(Modifier.align(Alignment.TopCenter), showBrand = s != null)
-        PressAnyButtonHint(Modifier.align(Alignment.BottomCenter))
+        PressAnyButtonHint(Modifier.align(Alignment.BottomEnd))
     }
 }
 
-private fun upNext(list: List<SaverSlide>, index: Int): List<SaverSlide> =
-    if (list.size < 2) emptyList() else (1..minOf(3, list.size - 1)).map { list[(index + it) % list.size] }
-
-/** Backdrop (poster when there is none) with a slow push-in, alternating direction. */
+/** Backdrop (poster when there is none) with a slow push-in while it's the only thing showing. */
 @Composable
-private fun SlideArt(s: SaverSlide, slideNo: Int) {
+private fun SlideArt(s: SaverSlide, moving: Boolean) {
     val zoom = remember(s.key) { Animatable(1.0f) }
-    LaunchedEffect(s.key) { zoom.animateTo(1.14f, tween(26_000, easing = LinearEasing)) }
-    val dir = if (slideNo % 2 == 0) 1f else -1f
+    LaunchedEffect(s.key, moving) {
+        if (moving) zoom.animateTo(1.12f, tween(30_000, easing = LinearEasing)) // stops while the clip covers it
+    }
     Box(
         Modifier.fillMaxSize().clipToBounds().graphicsLayer {
             scaleX = zoom.value
             scaleY = zoom.value
-            translationX = (zoom.value - 1f) * size.width * 0.35f * dir
+            transformOrigin = TransformOrigin(0.7f, 0.4f)
         }
     ) {
-        SizedImage(s.backdropUrl ?: s.posterUrl, 960.dp, 540.dp, Modifier.fillMaxSize(), crossfadeMs = 400)
+        SizedImage(s.backdropUrl ?: s.posterUrl, 1280.dp, 720.dp, Modifier.fillMaxSize(), crossfadeMs = 400)
     }
 }
 
 @UnstableApi
 @Composable
-private fun SaverVideo(player: ScreensaverPlayer, on: Boolean) {
-    val alpha by animateFloatAsState(if (on) 1f else 0f, tween(VIDEO_FADE_MS), label = "saverVideo")
+private fun SaverVideo(player: ScreensaverPlayer) {
     val aspect by player.videoAspect.collectAsState()
-    Box(Modifier.fillMaxSize().clipToBounds()) {
-        AndroidView(
-            factory = { ctx ->
-                TextureView(ctx).also { tv ->
-                    player.attach(tv)
-                    tv.addOnLayoutChangeListener { v, _, _, _, _, _, _, _, _ -> cover(v as TextureView, player.videoAspect.value) }
-                }
-            },
-            update = { cover(it, aspect) },
-            onRelease = { player.detach(it) },
-            modifier = Modifier.fillMaxSize().graphicsLayer { this.alpha = alpha }
-        )
-    }
+    AndroidView(
+        factory = { ctx ->
+            TextureView(ctx).also { tv ->
+                player.attach(tv)
+                tv.addOnLayoutChangeListener { v, _, _, _, _, _, _, _, _ -> cover(v as TextureView, player.videoAspect.value) }
+            }
+        },
+        update = { cover(it, aspect) },
+        onRelease = { player.detach(it) },
+        modifier = Modifier.fillMaxSize()
+    )
 }
 
 /** Cover-scale the video to the screen without distortion (TextureView stretches by default). */
@@ -252,129 +270,90 @@ private fun cover(view: TextureView, videoAspect: Float) {
     view.setTransform(Matrix().apply { setScale(sx, sy, w / 2f, h / 2f) })
 }
 
+private val LeftScrim = Brush.horizontalGradient(0f to Color(0xCC000000), 0.45f to Color(0x55000000), 0.7f to Color.Transparent)
+private val BottomScrim = Brush.verticalGradient(0.5f to Color.Transparent, 1f to Color(0xE6000000))
+
 @Composable
 private fun Scrims() {
-    Box(Modifier.fillMaxSize().background(Brush.verticalGradient(0f to Color(0x99000000), 0.18f to Color.Transparent)))
-    Box(Modifier.fillMaxSize().background(Brush.verticalGradient(0.45f to Color.Transparent, 1f to Color(0xF2000000))))
+    Box(Modifier.fillMaxSize().background(LeftScrim))
+    Box(Modifier.fillMaxSize().background(BottomScrim))
 }
 
 @Composable
-private fun SlideInfo(s: SaverSlide, progress: Float, modifier: Modifier) {
+private fun SlideInfo(s: SaverSlide, details: Boolean, progress: () -> Float) {
+    val detailAlpha by animateFloatAsState(if (details) 1f else 0f, tween(600), label = "saverDetails")
     Row(
-        modifier.padding(horizontal = 56.dp, vertical = 44.dp),
+        Modifier.padding(start = 64.dp, end = 64.dp, bottom = 52.dp),
         verticalAlignment = Alignment.Bottom,
-        horizontalArrangement = Arrangement.spacedBy(22.dp)
+        horizontalArrangement = Arrangement.spacedBy(24.dp)
     ) {
         // The poster, like a card standing at the bottom of the screen.
         Box(
-            Modifier.size(124.dp, 186.dp).clip(RoundedCornerShape(8.dp))
-                .border(1.dp, Color.White.copy(alpha = 0.18f), RoundedCornerShape(8.dp))
+            Modifier.size(112.dp, 168.dp)
+                .shadow(16.dp, RoundedCornerShape(6.dp))
+                .clip(RoundedCornerShape(6.dp))
+                .border(1.dp, Color.White.copy(alpha = 0.14f), RoundedCornerShape(6.dp))
                 .background(Tv.Surface)
         ) {
-            SizedImage(s.posterUrl ?: s.backdropUrl, 124.dp, 186.dp, Modifier.fillMaxSize(), contentDescription = s.title)
+            SizedImage(s.posterUrl ?: s.backdropUrl, 112.dp, 168.dp, Modifier.fillMaxSize(), contentDescription = s.title)
         }
-        Column(Modifier.widthIn(max = 520.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
-            Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(10.dp)) {
-                val soon = s.isComingSoon
+        Column(Modifier.widthIn(max = 560.dp)) {
+            // The small HomeFlix mark and what this is, like Netflix's "N FILM".
+            Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(12.dp)) {
+                BrandWordmark(fontSize = 15.sp, markSize = 12.dp)
                 Text(
                     SaverText.badge(s),
-                    color = if (soon) Color.White else Color.Black,
-                    fontSize = 12.sp, fontWeight = FontWeight.ExtraBold, letterSpacing = 1.4.sp,
-                    modifier = Modifier.clip(RoundedCornerShape(3.dp))
-                        .background(if (soon) Tv.Red else Color.White)
-                        .padding(horizontal = 8.dp, vertical = 3.dp)
+                    color = if (s.isComingSoon) Tv.Red else Color.White,
+                    fontSize = 12.sp, fontWeight = FontWeight.Bold, letterSpacing = 2.sp
                 )
-                val whenLine = SaverText.whenLine(s)
-                if (whenLine.isNotBlank()) Text(whenLine, color = Color.White, fontSize = 15.sp, fontWeight = FontWeight.SemiBold)
             }
-            TitleLogo(
-                logoUrl = s.logoUrl,
-                title = s.title,
-                maxWidth = 380.dp,
-                maxHeight = 112.dp,
-                textStyle = TextStyle(color = Color.White, fontSize = 40.sp, fontWeight = FontWeight.ExtraBold, lineHeight = 44.sp)
-            )
-            val meta = SaverText.meta(s)
-            if (meta.isNotBlank()) Text(meta, color = Tv.TextSecondary, fontSize = 15.sp, fontWeight = FontWeight.Medium)
-            val blurb = SaverText.blurb(s)
-            if (blurb.isNotBlank()) {
-                Text(blurb, color = Color.White.copy(alpha = 0.85f), fontSize = 15.sp, lineHeight = 20.sp,
-                    maxLines = 2, overflow = TextOverflow.Ellipsis)
+            Box(Modifier.padding(top = 10.dp)) {
+                TitleLogo(
+                    logoUrl = s.logoUrl,
+                    title = s.title,
+                    maxWidth = 440.dp,
+                    maxHeight = 130.dp,
+                    textStyle = TextStyle(color = Color.White, fontSize = 42.sp, fontWeight = FontWeight.ExtraBold, lineHeight = 46.sp)
+                )
             }
-            // How long this slide has left.
-            Box(Modifier.padding(top = 6.dp).width(220.dp).height(3.dp).clip(RoundedCornerShape(2.dp)).background(Color.White.copy(alpha = 0.22f))) {
-                Box(Modifier.fillMaxWidth(progress.coerceIn(0f, 1f)).height(3.dp).background(Tv.Red))
+            val whenLine = SaverText.whenLine(s)
+            if (whenLine.isNotBlank()) {
+                Text(whenLine, color = Color.White, fontSize = 16.sp, fontWeight = FontWeight.SemiBold,
+                    modifier = Modifier.padding(top = 12.dp))
             }
-        }
-    }
-}
-
-@Composable
-private fun UpNext(next: List<SaverSlide>, modifier: Modifier) {
-    if (next.isEmpty()) return
-    Column(modifier.padding(horizontal = 56.dp, vertical = 48.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
-        Text("UP NEXT", color = Tv.TextSecondary, fontSize = 11.sp, fontWeight = FontWeight.Bold, letterSpacing = 1.6.sp)
-        Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-            next.forEachIndexed { i, n ->
-                Box(
-                    Modifier.size(54.dp, 81.dp).graphicsLayer { alpha = 0.85f - i * 0.2f }
-                        .clip(RoundedCornerShape(4.dp)).background(Tv.Surface)
-                ) {
-                    SizedImage(n.posterUrl ?: n.backdropUrl, 54.dp, 81.dp, Modifier.fillMaxSize(), contentDescription = n.title)
+            // The longer text steps back while the clip plays (it keeps its space, so nothing jumps).
+            Column(Modifier.graphicsLayer { alpha = detailAlpha }) {
+                val meta = SaverText.meta(s)
+                if (meta.isNotBlank()) {
+                    Text(meta, color = Tv.TextSecondary, fontSize = 14.sp, fontWeight = FontWeight.Medium,
+                        modifier = Modifier.padding(top = 6.dp))
+                }
+                val blurb = SaverText.blurb(s)
+                if (blurb.isNotBlank()) {
+                    Text(blurb, color = Color.White.copy(alpha = 0.82f), fontSize = 15.sp, lineHeight = 21.sp,
+                        maxLines = 2, overflow = TextOverflow.Ellipsis, modifier = Modifier.padding(top = 8.dp))
                 }
             }
+            // How long this slide has left, drawn without recomposing every frame.
+            Box(
+                Modifier.padding(top = 16.dp).width(160.dp).height(2.dp).drawBehind {
+                    val r = CornerRadius(size.height, size.height)
+                    drawRoundRect(Color.White.copy(alpha = 0.22f), cornerRadius = r)
+                    drawRoundRect(Color.White.copy(alpha = 0.9f), size = Size(size.width * progress().coerceIn(0f, 1f), size.height), cornerRadius = r)
+                }
+            )
         }
-    }
-}
-
-/** The HomeFlix logo (top left) and the time (top right). */
-@Composable
-private fun TopBar(modifier: Modifier, showBrand: Boolean) {
-    var now by remember { mutableStateOf(Date()) }
-    LaunchedEffect(Unit) { while (true) { now = Date(); delay(15_000) } }
-    val context = LocalContext.current
-    val time = remember(now) { android.text.format.DateFormat.getTimeFormat(context).format(now) }
-    val day = remember(now) { SimpleDateFormat("EEEE, MMMM d", Locale.getDefault()).format(now) }
-    Row(modifier.fillMaxWidth().padding(horizontal = 56.dp, vertical = 36.dp), verticalAlignment = Alignment.Top) {
-        if (showBrand) BrandWordmark(fontSize = 26.sp, markSize = 21.dp, modifier = Modifier.graphicsLayer { alpha = 0.92f })
-        Spacer(Modifier.weight(1f))
-        Column(horizontalAlignment = Alignment.End) {
-            Text(time, color = Color.White, fontSize = 30.sp, fontWeight = FontWeight.Light)
-            Text(day, color = Tv.TextSecondary, fontSize = 13.sp)
-        }
-    }
-}
-
-/** No slides (server unreachable) or resting: the HomeFlix logo drifting slowly over black. */
-@Composable
-private fun RestingLogo(dim: Boolean) {
-    val x = remember { Animatable(0.3f) }
-    val y = remember { Animatable(0.4f) }
-    LaunchedEffect(Unit) {
-        while (true) {
-            val tx = (10..70).random() / 100f
-            val ty = (20..75).random() / 100f
-            launch { x.animateTo(tx, tween(14_000)) }
-            y.animateTo(ty, tween(14_000))
-        }
-    }
-    BoxWithConstraints(Modifier.fillMaxSize()) {
-        BrandWordmark(
-            fontSize = 44.sp, markSize = 34.dp,
-            modifier = Modifier.offset(maxWidth * x.value, maxHeight * y.value)
-                .graphicsLayer { alpha = if (dim) 0.35f else 0.85f }
-        )
     }
 }
 
 @Composable
 private fun PressAnyButtonHint(modifier: Modifier) {
     var visible by remember { mutableStateOf(true) }
-    LaunchedEffect(Unit) { delay(6_000); visible = false }
+    LaunchedEffect(Unit) { delay(5_000); visible = false }
     val alpha by animateFloatAsState(if (visible) 1f else 0f, tween(800), label = "saverHint")
     Text(
         "Press any button to return to HomeFlix",
-        color = Color.White.copy(alpha = 0.75f), fontSize = 13.sp,
-        modifier = modifier.padding(bottom = 14.dp).graphicsLayer { this.alpha = alpha }
+        color = Color.White.copy(alpha = 0.7f), fontSize = 13.sp,
+        modifier = modifier.padding(end = 64.dp, bottom = 52.dp).graphicsLayer { this.alpha = alpha }
     )
 }

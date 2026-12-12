@@ -20,6 +20,13 @@ import javax.inject.Singleton
 
 /** When the screen saver may start. Pure, so it can be tested without a clock. */
 object IdlePolicy {
+    /** A paused movie or episode waits this many times longer than browsing does. */
+    const val PAUSED_FACTOR = 2
+
+    /** Idle time before the screen saver: [baseMinutes] while browsing, longer over a paused movie. */
+    fun delayMs(baseMinutes: Int, paused: Boolean): Long =
+        baseMinutes.coerceAtLeast(1) * 60_000L * (if (paused) PAUSED_FACTOR else 1)
+
     fun shouldStart(
         enabled: Boolean,
         foreground: Boolean,
@@ -33,10 +40,13 @@ object IdlePolicy {
 /**
  * Decides when the Netflix-style screen saver shows (see [ScreensaverOverlay]).
  *
- * It starts after [ScreensaverSettings.delaySec] with no remote presses while
- * the app is in front and nothing is being watched. Screens that are "watching"
- * (a movie playing, Live TV, Coming Soon's trailers) [block] it; a paused movie
- * doesn't. Any key ends it, and that key does nothing else.
+ * It starts after [ScreensaverSettings.delayMin] minutes with no remote presses
+ * while the app is in front and nothing is being watched, like Netflix: never
+ * soon after you stop pressing keys. Screens that are "watching" (a movie
+ * playing, Live TV, Coming Soon's trailers) [block] it. A paused movie [pause]s
+ * it instead: the wait is [IdlePolicy.PAUSED_FACTOR] times longer there. While
+ * a dialog has focus (its keys don't reach the activity) it doesn't start.
+ * Any key ends it, and that key does nothing else.
  */
 @Singleton
 class ScreensaverController @Inject constructor(val settings: ScreensaverSettings) {
@@ -50,7 +60,13 @@ class ScreensaverController @Inject constructor(val settings: ScreensaverSetting
     private val _showing = MutableStateFlow(false)
     val showing: StateFlow<Boolean> = _showing.asStateFlow()
 
+    private val _covered = MutableStateFlow(false)
+    /** The screen saver has fully faded in over the app: the app needn't be drawn. */
+    val covered: StateFlow<Boolean> = _covered.asStateFlow()
+
     private val blockers = MutableStateFlow<Set<String>>(emptySet())
+    private val pausedHere = MutableStateFlow<Set<String>>(emptySet())
+    @Volatile private var windowFocused = true
 
     /** The app came to the front (true) or went away (false). */
     fun onForeground(inFront: Boolean) {
@@ -62,12 +78,23 @@ class ScreensaverController @Inject constructor(val settings: ScreensaverSetting
             while (isActive) {
                 delay(CHECK_MS)
                 val idle = SystemClock.uptimeMillis() - lastActivity
+                val delayMs = IdlePolicy.delayMs(settings.delayMin.value, pausedHere.value.isNotEmpty())
                 if (IdlePolicy.shouldStart(settings.enabled.value, foreground, _showing.value,
-                        blockers.value.isNotEmpty(), idle, settings.delaySec.value * 1_000L)) {
+                        blockers.value.isNotEmpty() || !windowFocused, idle, delayMs)) {
                     _showing.value = true
                 }
             }
         }
+    }
+
+    /**
+     * The app's window gained or lost focus. A dialog (rating, update prompt,
+     * text entry) takes it, and its keys never reach [onKeyEvent], so no
+     * screen saver while one is open; the idle time restarts when it closes.
+     */
+    fun onWindowFocus(focused: Boolean) {
+        if (focused && !windowFocused) lastActivity = SystemClock.uptimeMillis()
+        windowFocused = focused
     }
 
     /** Any user input that isn't a key (touch, mouse, a remote's pointer). */
@@ -95,7 +122,11 @@ class ScreensaverController @Inject constructor(val settings: ScreensaverSetting
     /** Settings → "Show the screen saver now". */
     fun showNow() { if (foreground) _showing.value = true }
 
+    /** Set by the overlay once its fade-in is done (true) or when it goes away (false). */
+    fun setCovered(on: Boolean) { _covered.value = on && _showing.value }
+
     fun hide() {
+        _covered.value = false // the app is drawn again before the screen saver fades out
         _showing.value = false
         lastActivity = SystemClock.uptimeMillis()
     }
@@ -112,17 +143,31 @@ class ScreensaverController @Inject constructor(val settings: ScreensaverSetting
         lastActivity = SystemClock.uptimeMillis() // the idle time starts when watching stops
     }
 
+    /** Something watchable is on screen but paused (a movie): the longer wait applies. */
+    fun pause(tag: String) {
+        pausedHere.value = pausedHere.value + tag
+        lastActivity = SystemClock.uptimeMillis()
+    }
+
+    fun unpause(tag: String) {
+        pausedHere.value = pausedHere.value - tag
+    }
+
     private companion object { const val CHECK_MS = 1_000L }
 }
 
 val LocalScreensaver = staticCompositionLocalOf<ScreensaverController?> { null }
 
-/** No screen saver while this is composed and [active] (e.g. a channel or movie playing). */
+/**
+ * No screen saver while this is composed and [active] (e.g. a channel or movie
+ * playing). Composed but not active (the movie paused), it may start, after
+ * the longer paused wait.
+ */
 @Composable
 fun BlockScreensaver(tag: String, active: Boolean = true) {
     val saver = LocalScreensaver.current ?: return
     DisposableEffect(saver, tag, active) {
-        if (active) saver.block(tag)
-        onDispose { saver.unblock(tag) }
+        if (active) saver.block(tag) else saver.pause(tag)
+        onDispose { if (active) saver.unblock(tag) else saver.unpause(tag) }
     }
 }
