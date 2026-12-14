@@ -57,6 +57,7 @@ fun DetailsScreen(
     previewPlayer: PreviewPlayer,
     vm: DetailsViewModel = hiltViewModel()
 ) {
+    com.homeflix.tv.screensaver.ScreensaverPlace("details") // people read here: a longer wait
     val state by vm.state.collectAsState()
     LaunchedEffect(mediaId) { vm.load(mediaId) }
     var resumed by rememberSaveable { androidx.compose.runtime.mutableStateOf(false) }

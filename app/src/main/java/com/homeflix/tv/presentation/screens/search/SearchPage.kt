@@ -75,6 +75,7 @@ private val QWERTY = listOf("1234567890", "qwertyuiop", "asdfghjkl", "zxcvbnm")
 @OptIn(ExperimentalComposeUiApi::class)
 @Composable
 fun SearchPage(shell: ShellController, actions: TileActions, vm: SearchViewModel = hiltViewModel()) {
+    com.homeflix.tv.screensaver.ScreensaverPlace("search") // a longer wait while picking
     val state by vm.state.collectAsState()
     SearchContent(
         state = state,

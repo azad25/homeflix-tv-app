@@ -9,8 +9,10 @@ import androidx.compose.animation.core.Animatable
 import androidx.compose.animation.core.LinearEasing
 import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.animation.core.tween
+import androidx.compose.animation.expandVertically
 import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
+import androidx.compose.animation.shrinkVertically
 import androidx.compose.animation.slideInVertically
 import androidx.compose.animation.togetherWith
 import androidx.compose.foundation.background
@@ -87,6 +89,10 @@ import kotlinx.coroutines.withTimeoutOrNull
 @Composable
 fun ScreensaverOverlay(controller: ScreensaverController, repository: ScreensaverRepository, previewPlayer: PreviewPlayer) {
     val showing by controller.showing.collectAsState()
+    // A hero trailer or clip playing on screen is media playing: no screen saver over it.
+    LaunchedEffect(previewPlayer) {
+        previewPlayer.visibleKey.collect { controller.onPreviewPlaying(it != null) }
+    }
     AnimatedVisibility(showing, enter = fadeIn(tween(FADE_IN_MS)), exit = fadeOut(tween(250))) {
         ScreensaverScreen(controller, repository, previewPlayer)
     }
@@ -281,7 +287,6 @@ private fun Scrims() {
 
 @Composable
 private fun SlideInfo(s: SaverSlide, details: Boolean, progress: () -> Float) {
-    val detailAlpha by animateFloatAsState(if (details) 1f else 0f, tween(600), label = "saverDetails")
     Row(
         Modifier.padding(start = 64.dp, end = 64.dp, bottom = 52.dp),
         verticalAlignment = Alignment.Bottom,
@@ -321,8 +326,13 @@ private fun SlideInfo(s: SaverSlide, details: Boolean, progress: () -> Float) {
                 Text(whenLine, color = Color.White, fontSize = 16.sp, fontWeight = FontWeight.SemiBold,
                     modifier = Modifier.padding(top = 12.dp))
             }
-            // The longer text steps back while the clip plays (it keeps its space, so nothing jumps).
-            Column(Modifier.graphicsLayer { alpha = detailAlpha }) {
+            // The longer text steps back while the clip plays and gives its space back, so the
+            // title logo settles down beside the poster and both stay lined up at the bottom.
+            AnimatedVisibility(
+                visible = details,
+                enter = fadeIn(tween(600)) + expandVertically(tween(600), expandFrom = Alignment.Top),
+                exit = fadeOut(tween(600)) + shrinkVertically(tween(600), shrinkTowards = Alignment.Top)
+            ) { Column {
                 val meta = SaverText.meta(s)
                 if (meta.isNotBlank()) {
                     Text(meta, color = Tv.TextSecondary, fontSize = 14.sp, fontWeight = FontWeight.Medium,
@@ -333,7 +343,7 @@ private fun SlideInfo(s: SaverSlide, details: Boolean, progress: () -> Float) {
                     Text(blurb, color = Color.White.copy(alpha = 0.82f), fontSize = 15.sp, lineHeight = 21.sp,
                         maxLines = 2, overflow = TextOverflow.Ellipsis, modifier = Modifier.padding(top = 8.dp))
                 }
-            }
+            } }
             // How long this slide has left, drawn without recomposing every frame.
             Box(
                 Modifier.padding(top = 16.dp).width(160.dp).height(2.dp).drawBehind {
