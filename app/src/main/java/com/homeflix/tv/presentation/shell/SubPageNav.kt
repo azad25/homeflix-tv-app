@@ -11,6 +11,7 @@ import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.width
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.filled.LiveTv
 import androidx.compose.material.icons.filled.Person
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
@@ -36,6 +37,8 @@ import kotlinx.coroutines.flow.MutableStateFlow
 object ShellRequests {
     val tab = MutableStateFlow<ShellTab?>(null)
     val unread = MutableStateFlow(0)
+    /** The server has Live TV on (set by the browse shell): show the Live TV icon on sub-page bars too. */
+    val liveTv = MutableStateFlow(false)
 }
 
 /**
@@ -51,6 +54,7 @@ object ShellRequests {
 @Composable
 fun SubPageTopBar(navigator: AppNavigator, visible: Boolean = true) {
     val unread by ShellRequests.unread.collectAsState()
+    val liveTv by ShellRequests.liveTv.collectAsState()
     var menuOpen by remember { mutableStateOf(false) }
     val requesters = remember { ShellTab.entries.associateWith { FocusRequester() } }
     Box(
@@ -84,6 +88,10 @@ fun SubPageTopBar(navigator: AppNavigator, visible: Boolean = true) {
                 }
             }
             Spacer(Modifier.weight(1f))
+            if (liveTv) {
+                NavRoundIcon(Icons.Filled.LiveTv, "Live TV", canFocus = visible, onClick = { navigator.liveTv() })
+                Spacer(Modifier.width(6.dp))
+            }
             NavBell(unread = unread, canFocus = visible, onClick = { navigator.go(com.homeflix.tv.presentation.navigation.Screen.Notifications.route) })
             Spacer(Modifier.width(10.dp))
             NavIconButton(Icons.Filled.Person, "Profile", canFocus = visible, onClick = { menuOpen = true })
