@@ -29,6 +29,7 @@ import androidx.compose.material.icons.automirrored.filled.ExitToApp
 import androidx.compose.material.icons.filled.Info
 import androidx.compose.material.icons.filled.Tv
 import androidx.compose.material.icons.filled.NotificationsActive
+import androidx.compose.material.icons.filled.LiveTv
 import androidx.compose.material.icons.filled.Notifications
 import androidx.compose.material.icons.filled.Person
 import androidx.compose.material.icons.filled.Refresh
@@ -134,6 +135,7 @@ fun AppShell(
         ShellRequests.tab.value = null
     }
     LaunchedEffect(unreadNotifications) { ShellRequests.unread.value = unreadNotifications }
+    LaunchedEffect(onOpenLiveTv != null) { ShellRequests.liveTv.value = onOpenLiveTv != null }
     val activity = LocalContext.current as? Activity
     var menuOpen by remember { mutableStateOf(false) }
 
@@ -161,7 +163,8 @@ fun AppShell(
                 unread = unreadNotifications,
                 onNotifications = onOpenNotifications,
                 onToggleMenu = { menuOpen = !menuOpen },
-                onComingSoon = onOpenComingSoon
+                onComingSoon = onOpenComingSoon,
+                onLiveTv = onOpenLiveTv
             )
             if (!menuOpen && updater != null) UpdatePrompt(updater)
             CrashNotice()
@@ -188,7 +191,8 @@ private fun TopNav(
     unread: Int,
     onNotifications: () -> Unit,
     onToggleMenu: () -> Unit,
-    onComingSoon: (() -> Unit)? = null
+    onComingSoon: (() -> Unit)? = null,
+    onLiveTv: (() -> Unit)? = null
 ) {
     val visible = shell.navVisible || menuOpen
     val alpha by animateFloatAsState(if (visible) 1f else 0f, tween(200), label = "navAlpha")
@@ -259,6 +263,11 @@ private fun TopNav(
                 if (onComingSoon != null) NavLiveTv(label = "Coming Soon", canFocus = visible, down = shell.pageEntry, onClick = onComingSoon)
             }
             Spacer(Modifier.weight(1f))
+            // Live TV, one press away (only while the server has Live TV on and has channels).
+            if (onLiveTv != null) {
+                NavRoundIcon(Icons.Filled.LiveTv, "Live TV", canFocus = visible, onClick = onLiveTv)
+                Spacer(Modifier.width(6.dp))
+            }
             // Notifications stay on the nav: bell with a red dot while anything is unread.
             NavBell(unread = unread, canFocus = visible, onClick = onNotifications)
             Spacer(Modifier.width(10.dp))
@@ -332,6 +341,24 @@ internal fun NavLiveTv(label: String, canFocus: Boolean, down: FocusRequester?, 
         Box(Modifier.size(7.dp).clip(CircleShape).background(Tv.Red))
         Text("  $label", color = if (focused) Color.Black else Color(0xCCFFFFFF), fontSize = 14.sp,
             fontWeight = if (focused) FontWeight.SemiBold else FontWeight.Normal)
+    }
+}
+
+/** A round icon on the top bar, styled like the bell (white circle when focused). */
+@Composable
+internal fun NavRoundIcon(icon: ImageVector, description: String, canFocus: Boolean, onClick: () -> Unit) {
+    var focused by remember { mutableStateOf(false) }
+    Box(
+        contentAlignment = Alignment.Center,
+        modifier = Modifier
+            .size(30.dp)
+            .focusProperties { this.canFocus = canFocus }
+            .onFocusChanged { focused = it.isFocused }
+            .clip(CircleShape)
+            .background(if (focused) Color.White else Color.Transparent)
+            .clickable(interactionSource = remember { MutableInteractionSource() }, indication = null, onClick = onClick)
+    ) {
+        Icon(icon, contentDescription = description, tint = if (focused) Color.Black else Color.White, modifier = Modifier.size(19.dp))
     }
 }
 

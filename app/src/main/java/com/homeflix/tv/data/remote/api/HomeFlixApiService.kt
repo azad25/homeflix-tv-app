@@ -190,6 +190,13 @@ interface HomeFlixApiService {
     /** Top 10 from real plays (episodes roll up to shows). kind = movie | series | all. */
     @GET("charts/top10")
     suspend fun getTop10(@Query("kind") kind: String = "all", @Query("limit") limit: Int = 10): Response<ChartDto>
+
+    /**
+     * A short fingerprint of the server's library; it changes when titles are
+     * added, removed or updated. Servers before 5.5's live library answer 404.
+     */
+    @GET("library/version")
+    suspend fun getLibraryVersion(): Response<LibraryVersionDto>
     
     // Recommendation endpoints - matching web frontend ScrollXHero.tsx
     @GET("recommendations")
@@ -300,3 +307,5 @@ data class PlaybackProgressAltRequest(
     val position: Long,
     val duration: Long
 )
+
+data class LibraryVersionDto(val version: String? = null)

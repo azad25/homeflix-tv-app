@@ -169,11 +169,15 @@ class CastConnection @Inject constructor(
                     synchronized(lock) { attempt = 0 }
                     _state.value = State.CONNECTED
                     controller.sendCurrentStatus()
+                    // (Re)connected, e.g. after a server restart: titles may have changed meanwhile.
+                    com.homeflix.tv.core.LibrarySync.requestCheck()
                 }
                 "ping" -> webSocket.send(gson.toJson(CastPong()))
                 "command" -> controller.onCommand(msg)
                 // Server published a new TV build: check (and download) it now.
                 "update_available" -> onUpdateAvailable?.invoke()
+                // Titles were added, removed or updated: the open page rebuilds once, quietly.
+                "library_changed" -> com.homeflix.tv.core.LibrarySync.pushed(msg.version)
             }
         }
 

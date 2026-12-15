@@ -40,7 +40,11 @@ data class ComingSoonState(
     /** "Details" expanded: the full overview and cast. */
     val details: Boolean = false,
     val paused: Boolean = false,
-    val message: String? = null
+    val message: String? = null,
+    /** Goes up each time a new title comes on: the screen reveals its details step by step again. */
+    val revealId: Int = 0,
+    /** The viewer pressed a key: show every detail now instead of step by step. */
+    val revealAll: Boolean = false
 ) {
     val current: ComingSoonItem? get() = items.getOrNull(index)
 }
@@ -80,8 +84,11 @@ class ComingSoonController(
         advanceJob?.cancel()
         playback.stop()
         val item = s.items.getOrNull(i) ?: return
-        _state.update { it.copy(index = i, videoVisible = false, noTrailer = false, paused = false, details = false) }
-        wake()
+        _state.update {
+            it.copy(index = i, videoVisible = false, noTrailer = false, paused = false, details = false,
+                revealId = it.revealId + 1, revealAll = false)
+        }
+        wake(FIRST_OVERLAY_MS)
         val url = source.trailerUrl(item)
         if (url != null) playback.play(url) else noTrailer()
     }
@@ -111,14 +118,23 @@ class ComingSoonController(
 
     // ------------------------------------------------------------------ overlay
 
-    /** Show the overlay and restart its fade timer (it stays while Details is open). */
-    fun wake() {
+    /**
+     * Show the overlay and restart its fade timer (it stays while Details is open).
+     * A new title gets longer ([FIRST_OVERLAY_MS]) because its details arrive one by one.
+     */
+    fun wake(ms: Long = OVERLAY_MS) {
         _state.update { it.copy(overlayVisible = true) }
         hideJob?.cancel()
         hideJob = scope.launch {
-            delay(OVERLAY_MS)
+            delay(ms)
             if (!s.details) _state.update { it.copy(overlayVisible = false) }
         }
+    }
+
+    /** A key the viewer pressed on this title: everything shows at once from here on. */
+    private fun touch() {
+        if (!s.revealAll) _state.update { it.copy(revealAll = true) }
+        wake()
     }
 
     // --------------------------------------------------------------------- keys
@@ -127,38 +143,38 @@ class ComingSoonController(
     fun right() { next() }
 
     fun up() {
-        if (!s.overlayVisible) { wake(); return }
+        if (!s.overlayVisible) { touch(); return }
         _state.update { it.copy(zone = CsZone.entries[(it.zone.ordinal - 1).coerceAtLeast(0)]) }
-        wake()
+        touch()
     }
 
     fun down() {
-        if (!s.overlayVisible) { wake(); return }
+        if (!s.overlayVisible) { touch(); return }
         _state.update { it.copy(zone = CsZone.entries[(it.zone.ordinal + 1).coerceAtMost(CsZone.entries.lastIndex)]) }
-        wake()
+        touch()
     }
 
     fun ok() {
-        if (!s.overlayVisible) { wake(); return }
+        if (!s.overlayVisible) { touch(); return }
         when (s.zone) {
             CsZone.NOTIFY -> toggleNotify()
             CsZone.DETAILS -> _state.update { it.copy(details = !it.details) }
             CsZone.STRIP -> _state.update { it.copy(zone = CsZone.NOTIFY) }
         }
-        wake()
+        touch()
     }
 
     fun playPause() {
         if (!s.videoVisible) return
         if (s.paused) playback.resume() else playback.pause()
         _state.update { it.copy(paused = !it.paused) }
-        wake()
+        touch()
     }
 
     /** Back: close Details, then the overlay, then the screen (returns true to leave). */
     fun back(): Boolean {
         when {
-            s.details -> { _state.update { it.copy(details = false) }; wake() }
+            s.details -> { _state.update { it.copy(details = false) }; touch() }
             s.overlayVisible -> { hideJob?.cancel(); _state.update { it.copy(overlayVisible = false) } }
             else -> return true
         }
@@ -200,7 +216,10 @@ class ComingSoonController(
     fun resume() { if (s.items.isNotEmpty()) show(s.index) }
 
     companion object {
-        const val OVERLAY_MS = 4_000L
+        /** The overlay after a key press. */
+        const val OVERLAY_MS = 5_000L
+        /** The overlay for a new title: its details take about 2 s to arrive, then stay a while. */
+        const val FIRST_OVERLAY_MS = 9_000L
         const val NO_TRAILER_MS = 10_000L
     }
 }

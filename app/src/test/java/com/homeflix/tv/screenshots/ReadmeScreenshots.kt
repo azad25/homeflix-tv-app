@@ -307,7 +307,7 @@ class ReadmeScreenshots {
             ComingSoonContent(st.copy(noTrailer = false), c, onExit = {}) { }
         }
         focusHost()
-        frames(40)
+        frames(160) // the details arrive one by one
         shot("08-coming-soon")
     }
 

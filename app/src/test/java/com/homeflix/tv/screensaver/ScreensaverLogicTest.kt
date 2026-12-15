@@ -113,6 +113,28 @@ class ScreensaverLogicTest {
     }
 
     @Test
+    fun tagsPlayWhatItIsThenWhatsOnThenWhatsNext() {
+        val now = utc(2026, Calendar.DECEMBER, 11)
+        val coming = SaverSlide(key = "u1", kind = SaverSlide.KIND_COMING_SOON, title = "Atlas Falls", daysUntil = 12,
+            videoUrl = "/v/u1", genres = listOf("Drama"))
+        val next = SaverSlide(key = "n1", title = "Glass Orchard", rating = 8.14, genres = listOf("Thriller", "Drama"), addedAt = "2026-12-10T08:00:00Z")
+        val tags = SaverText.tags(coming, next, now = now)
+        assertEquals(listOf("COMING SOON", "NOW PLAYING", "ARRIVING", "GENRE", "UP NEXT"), tags.map { it.label })
+        assertEquals("Trailer · Atlas Falls", tags[1].text)
+        assertEquals("In 12 days", tags[2].text)
+        assertEquals("Glass Orchard", tags.last().text)
+
+        val added = SaverText.tags(next, coming, now = now)
+        assertEquals(listOf("NEW ON HOMEFLIX", "ON HOMEFLIX", "TOP RATED", "UP NEXT"), added.map { it.label })
+        assertEquals("Added yesterday", added[1].text)
+        assertEquals("★ 8.1 · Thriller", added[2].text)
+
+        assertFalse("no 'now playing' when the box can't play clips",
+            SaverText.tags(coming, null, withVideo = false, now = now).any { it.label == "NOW PLAYING" })
+        assertFalse("no 'up next' for the same slide", SaverText.tags(coming, coming, now = now).any { it.label == "UP NEXT" })
+    }
+
+    @Test
     fun serverRelativeUrlsBecomeAbsolute() {
         val s = SaverSlide(posterUrl = "/api/posters/1", backdropUrl = "https://image.tmdb.org/t/p/w1280/x.jpg", logoUrl = " ", videoUrl = "api/preview-clips/1")
             .resolved("http://192.168.0.109:8252/")

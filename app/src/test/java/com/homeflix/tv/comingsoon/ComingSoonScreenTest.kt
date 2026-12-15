@@ -62,10 +62,13 @@ class ComingSoonScreenTest {
             ComingSoonContent(st, c, onExit = { exited = true }) { m -> Box(m.background(Color.DarkGray)) }
         }
         rule.waitForIdle()
+        // The details arrive one by one; give them time.
+        rule.mainClock.advanceTimeBy(3_000); rule.waitForIdle()
         assertTrue(text("Big Movie"))
+        assertTrue("the red tag at the top left", rule.onAllNodesWithTag("info_tag").fetchSemanticsNodes().isNotEmpty())
         assertTrue(text("Friday, February 12, 2027"))
         assertTrue(text("In 101 days"))
-        assertTrue(text("Studio A")); assertTrue(text("Action")); assertTrue(text("#1 in Movies")); assertTrue(text("1 / 2")); assertTrue(text("Up next"))
+        assertTrue(text("Studio A")); assertTrue(text("Action")); assertTrue(text("#1 in Movies")); assertTrue(text("1 / 2"))
         assertTrue(text("Starring  Star One · Star Two"))
         assertTrue(text("Notify Me"))
         press(Key.DirectionCenter)
@@ -73,6 +76,7 @@ class ComingSoonScreenTest {
         assertTrue(text("We'll Notify You"))
         assertTrue(text("Scheduled"))
         press(Key.DirectionRight)
+        rule.mainClock.advanceTimeBy(3_000); rule.waitForIdle()
         assertTrue(text("New Show"))
         assertTrue(text("SEASON 3"))
         assertTrue(text("Trailer coming soon"))

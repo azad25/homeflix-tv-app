@@ -66,13 +66,53 @@ class ComingSoonControllerTest {
     fun leftRightChangeTitle_overlayFadesAndComesBackOnAnyKey() = runTest {
         val (c, _) = rig(listOf(item(1), item(2), item(3)))
         assertTrue(c.state.value.overlayVisible)
-        advanceTimeBy(4_100)
-        assertFalse("overlay fades after ~4 s", c.state.value.overlayVisible)
+        advanceTimeBy(ComingSoonController.FIRST_OVERLAY_MS + 100)
+        assertFalse("a new title's overlay fades after its details have had time to arrive", c.state.value.overlayVisible)
         c.down()
         assertTrue("any key brings it back", c.state.value.overlayVisible)
         assertEquals("the first key only wakes the overlay", CsZone.NOTIFY, c.state.value.zone)
         c.right(); assertEquals(1, c.state.value.index)
         c.left(); c.left(); assertEquals(2, c.state.value.index)
+    }
+
+    @Test
+    fun eachNewTitleRevealsStepByStep_aKeyShowsEverythingAtOnce() = runTest {
+        val (c, _) = rig(listOf(item(1), item(2)))
+        val first = c.state.value.revealId
+        assertFalse("a new title reveals in steps", c.state.value.revealAll)
+        c.down()
+        assertTrue("a key press shows it all now", c.state.value.revealAll)
+        c.right()
+        assertEquals("the next title starts its own reveal", first + 1, c.state.value.revealId)
+        assertFalse(c.state.value.revealAll)
+        c.left()
+        assertEquals(first + 2, c.state.value.revealId)
+        // Woken by a key, the overlay stays the shorter time.
+        c.up()
+        advanceTimeBy(ComingSoonController.OVERLAY_MS + 100)
+        assertFalse(c.state.value.overlayVisible)
+        c.up()
+        assertTrue(c.state.value.overlayVisible)
+        assertTrue("waking on the same title doesn't replay the steps", c.state.value.revealAll)
+    }
+
+    @Test
+    fun tagsSayWhatWhenAndWhatsNext() {
+        val movie = item(1, days = 12).copy(title = "Atlas Falls", releaseDate = "2027-02-12", studio = "Northwind", rank = 2,
+            notify = ComingSoonNotify(true, "scheduled"))
+        val show = item(2, type = "tv", days = 101).copy(title = "Red Meridian", releaseLabel = "Season 2", rank = 0, genres = listOf("Drama", "Crime", "Mystery"))
+        val tags = ComingSoonTags.of(movie, show)
+        assertEquals(listOf("COMING SOON", "IN 12 DAYS", "TOP 10", "FROM", "REMINDER ON", "UP NEXT"), tags.map { it.label })
+        assertEquals("Atlas Falls", tags[0].text)
+        assertEquals("Friday, February 12, 2027", tags[1].text)
+        assertEquals("#2 in Coming Soon Movies", tags[2].text)
+        assertEquals("Red Meridian", tags.last().text)
+        val showTags = ComingSoonTags.of(show, null)
+        assertEquals(listOf("NEW SEASON", "RELEASE DATE", "SEASON 2", "GENRE"), showTags.map { it.label })
+        assertEquals("Drama · Crime", showTags.last().text)
+        assertEquals("NEW SERIES", ComingSoonTags.of(show.copy(releaseLabel = "New Series"))[0].label)
+        assertEquals("OUT TODAY", ComingSoonTags.of(movie.copy(daysUntil = 0))[1].label)
+        assertEquals("no 'up next' for the same title", "REMINDER ON", ComingSoonTags.of(movie, movie).last().label)
     }
 
     @Test

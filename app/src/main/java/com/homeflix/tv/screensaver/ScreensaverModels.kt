@@ -1,6 +1,7 @@
 package com.homeflix.tv.screensaver
 
 import com.google.gson.annotations.SerializedName
+import com.homeflix.tv.presentation.ui.InfoTag
 import java.text.SimpleDateFormat
 import java.util.Calendar
 import java.util.Locale
@@ -98,6 +99,24 @@ object SaverText {
         if (s.rating >= 1.0) add("★ " + String.format(Locale.US, "%.1f", s.rating))
         s.certification?.takeIf { it.isNotBlank() }?.let { add(it) }
     }.joinToString(" · ")
+
+    /**
+     * The top-left tags for one slide, in the order they play: what it is,
+     * what's playing, when it arrives (or when it was added), its rating or
+     * genre, and what's next. Parts the server doesn't know are left out.
+     */
+    fun tags(s: SaverSlide, next: SaverSlide? = null, withVideo: Boolean = s.hasVideo, now: Calendar = Calendar.getInstance()): List<InfoTag> = buildList {
+        add(InfoTag(badge(s), s.title))
+        if (withVideo && s.hasVideo) add(InfoTag("NOW PLAYING", if (s.isComingSoon) "Trailer · ${s.title}" else "A look at ${s.title}"))
+        val whenText = whenLine(s, now)
+        if (whenText.isNotBlank()) add(InfoTag(if (s.isComingSoon) "ARRIVING" else "ON HOMEFLIX", whenText))
+        val genres = s.genres.orEmpty().filter { it.isNotBlank() }.take(2)
+        when {
+            s.rating >= 7.0 -> add(InfoTag("TOP RATED", "★ " + String.format(Locale.US, "%.1f", s.rating) + (genres.firstOrNull()?.let { " · $it" } ?: "")))
+            genres.isNotEmpty() -> add(InfoTag("GENRE", genres.joinToString(" · ")))
+        }
+        if (next != null && next.key != s.key && next.title.isNotBlank()) add(InfoTag("UP NEXT", next.title))
+    }
 
     /** One or two lines under the title: the tagline, else the start of the overview. */
     fun blurb(s: SaverSlide): String =
