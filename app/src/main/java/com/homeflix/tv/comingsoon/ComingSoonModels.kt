@@ -85,3 +85,34 @@ object ComingSoonDates {
         else -> "In $days days"
     }
 }
+
+/**
+ * The top-left tags for one Coming Soon title, in the order they play:
+ * what it is, when it arrives, its place in the lineup, who makes it, the
+ * reminder, and what comes next. Parts the server doesn't know are left out.
+ */
+object ComingSoonTags {
+    fun of(item: ComingSoonItem, next: ComingSoonItem? = null): List<com.homeflix.tv.presentation.ui.InfoTag> = buildList {
+        fun tag(label: String, text: String) = add(com.homeflix.tv.presentation.ui.InfoTag(label, text))
+        val label = item.releaseLabel?.trim().orEmpty()
+        tag(
+            when {
+                !item.isSeries -> "COMING SOON"
+                label.isBlank() || label.equals("New Series", ignoreCase = true) -> "NEW SERIES"
+                else -> "NEW SEASON"
+            },
+            item.title
+        )
+        val date = ComingSoonDates.fullDate(item)
+        when {
+            item.daysUntil in 0..45 -> tag(ComingSoonDates.countdown(item.daysUntil).uppercase(), date.ifBlank { item.title })
+            date.isNotBlank() -> tag("RELEASE DATE", date)
+        }
+        if (item.isSeries && label.isNotBlank() && !label.equals("New Series", ignoreCase = true)) tag(label.uppercase(), item.title)
+        if (item.rank in 1..10) tag("TOP 10", "#${item.rank} in Coming Soon ${if (item.isSeries) "Series" else "Movies"}")
+        item.studio?.trim()?.takeIf { it.isNotEmpty() }?.let { tag("FROM", it) }
+            ?: item.genres.orEmpty().filter { it.isNotBlank() }.take(2).takeIf { it.isNotEmpty() }?.let { tag("GENRE", it.joinToString(" · ")) }
+        if (item.notifyOn) tag("REMINDER ON", "We'll tell you when it's out")
+        if (next != null && next.key != item.key) tag("UP NEXT", next.title)
+    }
+}
