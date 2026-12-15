@@ -83,8 +83,7 @@ import kotlinx.coroutines.withTimeoutOrNull
  * The Netflix-style screen saver, drawn over the whole app while
  * [ScreensaverController.showing]. Each slide is an upcoming trailer or a
  * clip of a movie just added: its backdrop drifts in slowly, then the clip
- * takes over full screen. It keeps playing until a key is pressed; it never fades to black. The
- * TV's own sleep timer work.
+ * takes over full screen. It keeps playing until a key is pressed and never fades to black.
  *
  * The words, Netflix-clip style and slower than Coming Soon (this is ambient):
  * 1. A red tag slides in at the top left ("COMING SOON · Atlas Falls"), then
