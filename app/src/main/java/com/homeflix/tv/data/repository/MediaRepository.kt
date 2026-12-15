@@ -325,7 +325,8 @@ class MediaRepository @Inject constructor(
                         posterPath = dto.posterPath,
                         bannerPath = dto.bannerPath,
                         createdAt = dto.createdAt,
-                        tmdbId = dto.tmdbId
+                        tmdbId = dto.tmdbId,
+                        updatedAt = dto.updatedAt
                     )
                     Log.d("MediaRepository", "Series: ${series.title}, ID: ${series.id}, PosterPath: ${series.posterPath}")
                     series

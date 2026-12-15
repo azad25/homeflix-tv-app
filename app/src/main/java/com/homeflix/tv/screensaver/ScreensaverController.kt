@@ -155,6 +155,9 @@ class ScreensaverController @Inject constructor(val settings: ScreensaverSetting
     /** A hero preview (trailer or clip on Home or a details page) is playing on screen. */
     fun onPreviewPlaying(playing: Boolean) { previewPlaying = playing }
 
+    /** How long since the last key press or other input. */
+    fun idleMs(): Long = SystemClock.uptimeMillis() - lastActivity
+
     /** Any user input that isn't a key (touch, mouse, a remote's pointer). */
     fun onUserActivity() { lastActivity = SystemClock.uptimeMillis() }
 

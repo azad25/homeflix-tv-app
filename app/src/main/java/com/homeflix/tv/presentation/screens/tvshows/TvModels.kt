@@ -15,7 +15,9 @@ data class TvSeries(
     val tmdbPosterUrl: String? = null,
     val tmdbBackdropUrl: String? = null,
     val createdAt: String? = null,
-    val tmdbId: Int? = null
+    val tmdbId: Int? = null,
+    /** Last change on the server; versions the poster and backdrop addresses. */
+    val updatedAt: String? = null
 )
 
 /** One episode of a season. */
