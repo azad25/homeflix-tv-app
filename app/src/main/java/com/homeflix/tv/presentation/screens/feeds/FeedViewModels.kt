@@ -32,6 +32,7 @@ import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 import kotlinx.coroutines.withTimeoutOrNull
 import java.io.File
+import com.homeflix.tv.core.LibrarySync
 import javax.inject.Inject
 import javax.inject.Singleton
 
@@ -66,7 +67,10 @@ class FeedCache @Inject constructor(@ApplicationContext private val context: Con
  * the network in parallel and swap in place (rows/tiles are keyed, so focus
  * and scroll survive the swap).
  */
-abstract class FeedViewModel(private val cache: FeedCache) : ViewModel() {
+abstract class FeedViewModel(
+    private val cache: FeedCache,
+    private val library: com.homeflix.tv.core.LibraryWatcher
+) : ViewModel() {
     protected val _state = MutableStateFlow(FeedState())
     val state: StateFlow<FeedState> = _state.asStateFlow()
     protected abstract val cacheName: String
@@ -106,16 +110,38 @@ abstract class FeedViewModel(private val cache: FeedCache) : ViewModel() {
         }
     }
 
+    /** The library version this page's rows were built from (null: unknown). */
+    private var builtVersion: String? = null
+
+    /**
+     * The server's library moved on: rebuild once, quietly. Same version, no
+     * work at all; a change that lands mid-build gets one more build after it.
+     */
+    fun onLibraryVersion(version: String) {
+        if (version == builtVersion) return
+        val running = refreshJob
+        if (running?.isActive == true) {
+            running.invokeOnCompletion {
+                viewModelScope.launch { if (LibrarySync.version.value.let { it != null && it != builtVersion }) refresh() }
+            }
+            return
+        }
+        refresh()
+    }
+
     fun refresh() {
         if (refreshJob?.isActive == true) return
         refreshJob = viewModelScope.launch {
             lastRefreshAt = android.os.SystemClock.elapsedRealtime()
+            // Asked before the build so a change during it can't be missed.
+            val version = library.current()
             // All parsing/mapping/sorting off the main thread: the UI thread only
             // receives the finished feed, so D-pad input never waits on it.
             val result = runCatching { kotlinx.coroutines.withContext(Dispatchers.Default) { build() } }
             val feed = result.getOrNull()
             when {
                 feed != null && !feed.isEmpty -> {
+                    builtVersion = version
                     // Identical data → no emission → nothing on screen recomposes.
                     if (feed != _state.value.feed || _state.value.loading || _state.value.error != null) {
                         _state.value = FeedState(feed, loading = false)
@@ -319,10 +345,11 @@ class HomeFeedViewModel @Inject constructor(
     repo: MediaRepository,
     personal: com.homeflix.tv.data.repository.PersonalRepository,
     cache: FeedCache,
+    library: com.homeflix.tv.core.LibraryWatcher,
     private val homeScreen: com.homeflix.tv.launcher.HomeScreenPublisher,
     liveTv: com.homeflix.tv.livetv.LiveTvHome,
     comingSoon: com.homeflix.tv.comingsoon.ComingSoonHome
-) : FeedViewModel(cache) {
+) : FeedViewModel(cache, library) {
     override val cacheName = "home"
     private val builder = HomeFeedBuilder(repo, personal, liveTv, comingSoon)
     override val lastError: Throwable? get() = builder.lastError
@@ -408,8 +435,9 @@ class HomeFeedBuilder(
 class ShowsFeedViewModel @Inject constructor(
     repo: MediaRepository,
     private val personal: com.homeflix.tv.data.repository.PersonalRepository,
-    cache: FeedCache
-) : FeedViewModel(cache) {
+    cache: FeedCache,
+    library: com.homeflix.tv.core.LibraryWatcher
+) : FeedViewModel(cache, library) {
     override val cacheName = "shows"
     private val load = Loaders(repo)
     override val lastError: Throwable? get() = load.lastError
@@ -453,8 +481,9 @@ class ShowsFeedViewModel @Inject constructor(
 class MoviesFeedViewModel @Inject constructor(
     repo: MediaRepository,
     private val personal: com.homeflix.tv.data.repository.PersonalRepository,
-    cache: FeedCache
-) : FeedViewModel(cache) {
+    cache: FeedCache,
+    library: com.homeflix.tv.core.LibraryWatcher
+) : FeedViewModel(cache, library) {
     override val cacheName = "movies"
     private val load = Loaders(repo)
     override val lastError: Throwable? get() = load.lastError
@@ -505,8 +534,9 @@ class MoviesFeedViewModel @Inject constructor(
 class MyHomeFlixViewModel @Inject constructor(
     repo: MediaRepository,
     private val personal: com.homeflix.tv.data.repository.PersonalRepository,
-    cache: FeedCache
-) : FeedViewModel(cache) {
+    cache: FeedCache,
+    library: com.homeflix.tv.core.LibraryWatcher
+) : FeedViewModel(cache, library) {
     override val cacheName = "mine"
     private val load = Loaders(repo)
     override val lastError: Throwable? get() = load.lastError

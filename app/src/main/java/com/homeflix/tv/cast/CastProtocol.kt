@@ -26,7 +26,9 @@ data class CastInbound(
     val volume: Double? = null,
     val muted: Boolean? = null,
     val subtitle: String? = null,
-    val from: String? = null
+    val from: String? = null,
+    /** library_changed: the server's new library version. */
+    val version: String? = null
 )
 
 data class CastAck(

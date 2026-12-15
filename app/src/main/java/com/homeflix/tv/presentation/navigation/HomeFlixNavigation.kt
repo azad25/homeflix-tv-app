@@ -230,6 +230,9 @@ private fun BrowseShell(
     val liveEnabled by liveVm.enabled.collectAsState()
     val comingVm: com.homeflix.tv.comingsoon.ComingSoonEntryViewModel = hiltViewModel(entry)
     val comingAvailable by comingVm.available.collectAsState()
+    // New titles on the server reach the open page in quiet moments (or at once by push).
+    val libraryVm: com.homeflix.tv.core.LibraryWatchViewModel = hiltViewModel(entry)
+    com.homeflix.tv.core.LibraryAutoRefresh(libraryVm.watcher)
     AppShell(
         previewPlayer = previewPlayer,
         actions = navigator,
@@ -246,12 +249,14 @@ private fun BrowseShell(
                 val vm: HomeFeedViewModel = hiltViewModel(entry)
                 val state by vm.state.collectAsState()
                 FeedPage(state, shell, navigator, onRetry = vm::refresh, onResumed = vm::refreshAfterReturn,
+                    onLibraryVersion = vm::onLibraryVersion,
                     onOpenSettings = { navigator.go(Screen.Settings.route) })
             }
             ShellTab.SHOWS -> {
                 val vm: ShowsFeedViewModel = hiltViewModel(entry)
                 val state by vm.state.collectAsState()
                 FeedPage(state, shell, navigator, onRetry = vm::refresh, onResumed = vm::refreshAfterReturn,
+                    onLibraryVersion = vm::onLibraryVersion,
                     onOpenSettings = { navigator.go(Screen.Settings.route) },
                     heroPlayLabel = { "Episodes" })
             }
@@ -259,12 +264,14 @@ private fun BrowseShell(
                 val vm: MoviesFeedViewModel = hiltViewModel(entry)
                 val state by vm.state.collectAsState()
                 FeedPage(state, shell, navigator, onRetry = vm::refresh, onResumed = vm::refreshAfterReturn,
+                    onLibraryVersion = vm::onLibraryVersion,
                     onOpenSettings = { navigator.go(Screen.Settings.route) })
             }
             ShellTab.MINE -> {
                 val vm: MyHomeFlixViewModel = hiltViewModel(entry)
                 val state by vm.state.collectAsState()
                 FeedPage(state, shell, navigator, onRetry = vm::refresh, onResumed = vm::refreshAfterReturn,
+                    onLibraryVersion = vm::onLibraryVersion,
                     onOpenSettings = { navigator.go(Screen.Settings.route) })
             }
             ShellTab.SEARCH -> SearchPage(shell = shell, actions = navigator)

@@ -31,6 +31,9 @@ import androidx.compose.ui.unit.sp
 import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.compose.LifecycleEventEffect
 import androidx.media3.common.util.UnstableApi
+import kotlinx.coroutines.delay
+import kotlinx.coroutines.flow.collectLatest
+import kotlinx.coroutines.flow.filterNotNull
 import com.homeflix.tv.presentation.screens.feeds.FeedState
 import com.homeflix.tv.presentation.ui.BrowseFeed
 import com.homeflix.tv.presentation.ui.PillButton
@@ -51,6 +54,7 @@ fun FeedPage(
     actions: TileActions,
     onRetry: () -> Unit,
     onResumed: () -> Unit,
+    onLibraryVersion: (String) -> Unit = {},
     onOpenSettings: (() -> Unit)? = null,
     heroPlayLabel: (Tile) -> String = { "Play" }
 ) {
@@ -65,6 +69,19 @@ fun FeedPage(
     LifecycleEventEffect(Lifecycle.Event.ON_RESUME) {
         if (resumedOnce) onResumed()
         resumedOnce = true
+    }
+
+    // The server's library changed (idle check or push): rebuild this page
+    // once, when nobody is pressing keys and no screen saver is up. The page
+    // remembers what it was built from, so an unchanged library costs nothing.
+    val saver = com.homeflix.tv.screensaver.LocalScreensaver.current
+    LaunchedEffect(Unit) {
+        com.homeflix.tv.core.LibrarySync.version.filterNotNull().collectLatest { v ->
+            if (saver != null) {
+                while (saver.showing.value || saver.idleMs() < LibraryQuietMs) delay(2_000)
+            }
+            onLibraryVersion(v)
+        }
     }
 
     LaunchedEffect(activeSection) { shell.pageAtTop = activeSection == 0 }
@@ -144,3 +161,6 @@ fun ErrorState(message: String, onRetry: () -> Unit, modifier: Modifier = Modifi
         }
     }
 }
+
+/** Keys pressed within this long mean someone is browsing: rows wait. */
+private const val LibraryQuietMs = 5_000L

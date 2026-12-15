@@ -19,15 +19,29 @@ object ApiUtils {
         return getBaseUrl().removeSuffix("/api")
     }
     
+    /**
+     * Server images keep one address per title and the image cache keeps
+     * them, so a new poster would never show. The title's last update goes in
+     * the address: an unchanged poster stays cached, a changed one is fetched
+     * once. Full (TMDB) URLs already change with the image.
+     */
+    private fun versioned(url: String, changedAt: java.util.Date?): String {
+        val v = changedAt?.time?.takeIf { it > 0 }?.div(1000) ?: return url
+        return url + (if ('?' in url) "&v=" else "?v=") + v
+    }
+
+    private fun versioned(url: String, changedAt: String?): String =
+        versioned(url, com.homeflix.tv.data.remote.dto.ApiDates.parse(changedAt))
+
     fun getThumbnailUrl(media: Media): String {
         return if (!media.thumbnailPath.isNullOrEmpty()) {
             if (media.thumbnailPath.startsWith("http")) {
                 media.thumbnailPath
             } else {
-                "${getBaseUrl()}/thumbnails/${media.id}"
+                versioned("${getBaseUrl()}/thumbnails/${media.id}", media.updatedAt)
             }
         } else {
-            "${getBaseUrl()}/thumbnails/${media.id}"
+            versioned("${getBaseUrl()}/thumbnails/${media.id}", media.updatedAt)
         }
     }
     
@@ -40,10 +54,10 @@ object ApiUtils {
             if (media.posterPath.startsWith("http")) {
                 media.posterPath
             } else {
-                "${getBaseUrl()}/posters/${media.id}"
+                versioned("${getBaseUrl()}/posters/${media.id}", media.updatedAt)
             }
         } else {
-            "${getBaseUrl()}/posters/${media.id}"
+            versioned("${getBaseUrl()}/posters/${media.id}", media.updatedAt)
         }
     }
     
@@ -60,9 +74,9 @@ object ApiUtils {
                 } else {
                     val fileName = media.bannerPath.split("/").lastOrNull()
                     if (!fileName.isNullOrEmpty() && fileName.trim().isNotEmpty()) {
-                        "${getBaseUrl()}/admin/assets/$fileName"
+                        versioned("${getBaseUrl()}/admin/assets/$fileName", media.updatedAt)
                     } else {
-                        "${getBaseUrl()}/thumbnails/${media.id}"
+                        versioned("${getBaseUrl()}/thumbnails/${media.id}", media.updatedAt)
                     }
                 }
             }
@@ -78,10 +92,10 @@ object ApiUtils {
                     if (media.thumbnailPath.startsWith("http")) {
                         media.thumbnailPath
                     } else {
-                        "${getBaseUrl()}/thumbnails/${media.id}"
+                        versioned("${getBaseUrl()}/thumbnails/${media.id}", media.updatedAt)
                     }
                 } else {
-                    "${getBaseUrl()}/thumbnails/${media.id}"
+                    versioned("${getBaseUrl()}/thumbnails/${media.id}", media.updatedAt)
                 }
             }
         }
@@ -213,7 +227,7 @@ object ApiUtils {
         }
         
         // Use local series poster endpoint: /api/series/{id}/poster
-        return "${getBaseUrl()}/series/${series.id}/poster"
+        return versioned("${getBaseUrl()}/series/${series.id}/poster", series.updatedAt)
     }
     
     fun getSeriesBackdropUrl(series: com.homeflix.tv.presentation.screens.tvshows.TvSeries): String {
@@ -225,7 +239,7 @@ object ApiUtils {
         }
         
         // Use local series backdrop endpoint: /api/series/{id}/backdrop
-        return "${getBaseUrl()}/series/${series.id}/backdrop"
+        return versioned("${getBaseUrl()}/series/${series.id}/backdrop", series.updatedAt)
     }
     
     fun getSeriesThumbnailUrl(seriesId: Int): String {
