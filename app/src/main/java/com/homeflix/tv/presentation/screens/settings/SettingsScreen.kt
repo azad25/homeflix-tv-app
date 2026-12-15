@@ -128,6 +128,7 @@ class SettingsViewModel @Inject constructor(
 /** Settings → casting from the HomeFlix web app, plus app info. */
 @Composable
 fun SettingsScreen(navigator: com.homeflix.tv.presentation.navigation.AppNavigator? = null, vm: SettingsViewModel = hiltViewModel()) {
+    com.homeflix.tv.screensaver.ScreensaverPlace("settings") // a longer wait in Settings
     val context = LocalContext.current
     val name by vm.cast.name.collectAsState()
     val enabled by vm.cast.enabled.collectAsState()
@@ -212,13 +213,13 @@ private fun ScreensaverSection() {
         SettingRow(
             title = "Start after",
             value = com.homeflix.tv.screensaver.ScreensaverSettings.delayLabel(delayMin),
-            subtitle = "With no remote presses. Twice as long when a movie is paused.",
+            subtitle = "With no remote presses on Home. Longer on details pages, in Search, in Settings and over a paused movie; never while anything plays.",
             onClick = settings::nextDelay
         )
         SettingRow(
             title = "Screen saver sound",
             value = if (sound) "On" else "Off",
-            subtitle = "Trailers and clips play at a lower volume than movies.",
+            subtitle = "Off by default. When on, trailers and clips fade in at a lower volume than movies.",
             onClick = { settings.setSound(!sound) }
         )
         SettingRow(title = "Show the screen saver now", value = "", onClick = saver::showNow)

@@ -37,6 +37,34 @@ class ScreensaverLogicTest {
     }
 
     @Test
+    fun waitsLongerInPlacesWherePeopleReadOrPick() {
+        assertEquals("Home", 5 * 60_000L, IdlePolicy.delayMs(5, emptySet()))
+        assertEquals("details page", 7 * 60_000L, IdlePolicy.delayMs(5, setOf("details")))
+        assertEquals("Search", 10 * 60_000L, IdlePolicy.delayMs(5, setOf("search")))
+        assertEquals("Settings", 10 * 60_000L, IdlePolicy.delayMs(5, setOf("settings")))
+        assertEquals("paused movie", 10 * 60_000L, IdlePolicy.delayMs(5, setOf("player")))
+        assertEquals("the longest place wins during a screen change", 10 * 60_000L,
+            IdlePolicy.delayMs(5, setOf("details", "player")))
+        assertEquals("the chosen delay scales every place", 21 * 60_000L, IdlePolicy.delayMs(15, setOf("details")))
+    }
+
+    @Test
+    fun aNewPlayerKeepsItsHoldWhenTheOldOneLeaves() {
+        // Auto-next: the next episode's player comes in before the old one leaves.
+        val holds = Holds()
+        val oldPlayer = Any()
+        val newPlayer = Any()
+        holds.add(oldPlayer, "player")
+        holds.add(newPlayer, "player")
+        assertTrue(holds.remove(oldPlayer))
+        assertFalse("the next episode still holds the screen saver back", holds.isEmpty())
+        assertEquals(setOf("player"), holds.tags())
+        assertFalse("removing twice is harmless", holds.remove(oldPlayer))
+        assertTrue(holds.remove(newPlayer))
+        assertTrue(holds.isEmpty())
+    }
+
+    @Test
     fun startAfterChoicesAreMinutes() {
         assertEquals(5, ScreensaverSettings.DEFAULT_DELAY_MIN)
         assertTrue(ScreensaverSettings.DEFAULT_DELAY_MIN in ScreensaverSettings.DELAYS_MIN)

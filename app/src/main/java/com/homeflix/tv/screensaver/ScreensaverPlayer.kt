@@ -17,7 +17,14 @@ import androidx.media3.exoplayer.source.DefaultMediaSourceFactory
 import com.homeflix.tv.core.PreviewPlayer
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
+import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.Job
+import kotlinx.coroutines.SupervisorJob
+import kotlinx.coroutines.cancel
+import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.asStateFlow
+import kotlinx.coroutines.launch
 
 /**
  * The screen saver's own small player. It exists only while the screen saver
@@ -101,18 +108,34 @@ class ScreensaverPlayer(context: Context, private val withSound: Boolean) {
         player.prepare()
     }
 
-    fun start() { player.playWhenReady = true }
+    /** Plays the loaded clip; with sound on, its sound fades in over [FADE_IN_MS] instead of starting at full. */
+    fun start() {
+        if (withSound) {
+            fadeIn?.cancel()
+            player.volume = 0f
+            fadeIn = scope.launch {
+                for (i in 1..FADE_IN_STEPS) {
+                    delay(FADE_IN_MS / FADE_IN_STEPS)
+                    player.volume = SOUND_VOLUME * i / FADE_IN_STEPS
+                }
+            }
+        }
+        player.playWhenReady = true
+    }
 
     /** Fades out over ~0.5 s then stops (so sound never cuts off mid-word). */
     suspend fun fadeOutAndStop() {
+        fadeIn?.cancel()
         if (withSound && player.isPlaying) {
-            for (i in 5 downTo 0) { player.volume = SOUND_VOLUME * i / 5f; kotlinx.coroutines.delay(90) }
+            val from = player.volume // may still be fading in
+            for (i in 5 downTo 0) { player.volume = from * i / 5f; delay(90) }
         }
         stop()
         player.volume = if (withSound) SOUND_VOLUME else 0f
     }
 
     fun stop() {
+        fadeIn?.cancel()
         player.playWhenReady = false
         player.stop()
         player.clearMediaItems()
@@ -123,9 +146,17 @@ class ScreensaverPlayer(context: Context, private val withSound: Boolean) {
     fun detach(view: TextureView) = player.clearVideoTextureView(view)
 
     fun release() {
+        scope.cancel()
         player.release()
         _state.value = State.Idle
     }
 
-    private companion object { const val SOUND_VOLUME = 0.35f }
+    private val scope = CoroutineScope(SupervisorJob() + Dispatchers.Main.immediate)
+    private var fadeIn: Job? = null
+
+    private companion object {
+        const val SOUND_VOLUME = 0.35f
+        const val FADE_IN_MS = 1_500L
+        const val FADE_IN_STEPS = 15
+    }
 }

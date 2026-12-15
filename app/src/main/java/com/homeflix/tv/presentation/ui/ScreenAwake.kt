@@ -22,6 +22,9 @@ object ScreenAwake {
 
     private val holders = HashSet<Any>()
 
+    /** True while any player is playing or buffering to play (the screen saver never starts then). Main thread only. */
+    fun anyHeld(): Boolean = holders.isNotEmpty()
+
     /** Records whether [holder] wants the screen on; true while any holder does. Main thread only. */
     fun hold(holder: Any, on: Boolean): Boolean {
         if (on) holders.add(holder) else holders.remove(holder)

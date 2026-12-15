@@ -17,11 +17,11 @@ class ScreensaverSettings @Inject constructor(@ApplicationContext context: Conte
     val enabled: StateFlow<Boolean> = _enabled.asStateFlow()
 
     private val _delayMin = MutableStateFlow(prefs.getInt(KEY_DELAY, DEFAULT_DELAY_MIN).let { if (it in DELAYS_MIN) it else DEFAULT_DELAY_MIN })
-    /** Minutes with no remote presses before the screen saver starts (doubled over a paused movie). */
+    /** Minutes with no remote presses on Home before the screen saver starts (longer elsewhere, see IdlePolicy). */
     val delayMin: StateFlow<Int> = _delayMin.asStateFlow()
 
-    private val _sound = MutableStateFlow(prefs.getBoolean(KEY_SOUND, true))
-    /** On by default, at a lower volume than a movie; Settings can turn it off for late nights. */
+    private val _sound = MutableStateFlow(prefs.getBoolean(KEY_SOUND, false))
+    /** Muted by default; Settings can turn it on (quieter than a movie, fading in at each clip). */
     val sound: StateFlow<Boolean> = _sound.asStateFlow()
 
     fun setEnabled(on: Boolean) { prefs.edit().putBoolean(KEY_ENABLED, on).apply(); _enabled.value = on }

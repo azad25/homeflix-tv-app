@@ -4,7 +4,9 @@ import android.os.SystemClock
 import android.view.KeyEvent
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.DisposableEffect
+import androidx.compose.runtime.remember
 import androidx.compose.runtime.staticCompositionLocalOf
+import com.homeflix.tv.presentation.ui.ScreenAwake
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
@@ -15,17 +17,59 @@ import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.isActive
 import kotlinx.coroutines.launch
+import kotlin.math.roundToLong
 import javax.inject.Inject
 import javax.inject.Singleton
 
+/**
+ * Who is holding the screen saver back, one entry per screen *instance*.
+ *
+ * Keyed by a token each composed screen owns, not by its tag: when one
+ * episode hands over to the next, both players are composed for a moment and
+ * share the tag "player". Keyed by tag, the old player's exit removed the hold
+ * the new one had just made, so the next episode played with nothing holding
+ * the screen saver back, and it opened mid-episode. Pure, so it's unit tested.
+ */
+class Holds {
+    private val byToken = LinkedHashMap<Any, String>()
+
+    /** [token]'s screen holds (or keeps holding) under [tag]. */
+    fun add(token: Any, tag: String) { byToken[token] = tag }
+
+    /** [token]'s screen lets go; true if it was holding. Other screens' holds stay. */
+    fun remove(token: Any): Boolean = byToken.remove(token) != null
+
+    fun isEmpty(): Boolean = byToken.isEmpty()
+    fun tags(): Set<String> = byToken.values.toSet()
+}
+
 /** When the screen saver may start. Pure, so it can be tested without a clock. */
 object IdlePolicy {
-    /** A paused movie or episode waits this many times longer than browsing does. */
-    const val PAUSED_FACTOR = 2
+    /** A paused movie or episode waits this many times longer than Home does (10 min at the default 5). */
+    const val PAUSED_FACTOR = 2.0
 
-    /** Idle time before the screen saver: [baseMinutes] while browsing, longer over a paused movie. */
+    /**
+     * How much longer than Home each place in the app waits, by the tag its screen
+     * passes to [ScreensaverPlace]. With the default 5 minutes: a details page 7,
+     * Search and Settings 10. A tag not listed here is a paused player ([PAUSED_FACTOR]).
+     */
+    val PLACE_FACTORS: Map<String, Double> = mapOf(
+        "details" to 1.4,
+        "search" to 2.0,
+        "settings" to 2.0,
+    )
+
+    /** The longest wait among the places on screen (two can be, during a screen change). */
+    fun factor(places: Set<String>): Double =
+        places.maxOfOrNull { PLACE_FACTORS[it] ?: PAUSED_FACTOR } ?: 1.0
+
+    /** Idle time before the screen saver: [baseMinutes] on Home, longer in the [places] on screen. */
+    fun delayMs(baseMinutes: Int, places: Set<String>): Long =
+        (baseMinutes.coerceAtLeast(1) * 60_000L * factor(places)).roundToLong()
+
+    /** Browsing ([paused] false) or over a paused movie. */
     fun delayMs(baseMinutes: Int, paused: Boolean): Long =
-        baseMinutes.coerceAtLeast(1) * 60_000L * (if (paused) PAUSED_FACTOR else 1)
+        delayMs(baseMinutes, if (paused) setOf("player") else emptySet())
 
     fun shouldStart(
         enabled: Boolean,
@@ -41,11 +85,12 @@ object IdlePolicy {
  * Decides when the Netflix-style screen saver shows (see [ScreensaverOverlay]).
  *
  * It starts after [ScreensaverSettings.delayMin] minutes with no remote presses
- * while the app is in front and nothing is being watched, like Netflix: never
- * soon after you stop pressing keys. Screens that are "watching" (a movie
- * playing, Live TV, Coming Soon's trailers) [block] it. A paused movie [pause]s
- * it instead: the wait is [IdlePolicy.PAUSED_FACTOR] times longer there. While
- * a dialog has focus (its keys don't reach the activity) it doesn't start.
+ * on Home while the app is in front and nothing is playing, like Netflix: never
+ * soon after you stop pressing keys. It never starts while any media plays: a
+ * player playing or buffering ([ScreenAwake]), a hero trailer on screen, Live TV
+ * or Coming Soon's trailers ([block]). A paused movie and some places (details,
+ * Search, Settings) [pause] it instead: a longer wait, see [IdlePolicy]. While a
+ * dialog has focus (its keys don't reach the activity) it doesn't start.
  * Any key ends it, and that key does nothing else.
  */
 @Singleton
@@ -64,9 +109,10 @@ class ScreensaverController @Inject constructor(val settings: ScreensaverSetting
     /** The screen saver has fully faded in over the app: the app needn't be drawn. */
     val covered: StateFlow<Boolean> = _covered.asStateFlow()
 
-    private val blockers = MutableStateFlow<Set<String>>(emptySet())
-    private val pausedHere = MutableStateFlow<Set<String>>(emptySet())
+    private val blockers = Holds()   // something is being watched
+    private val waitLonger = Holds() // a paused movie or a place with a longer wait
     @Volatile private var windowFocused = true
+    @Volatile private var previewPlaying = false
 
     /** The app came to the front (true) or went away (false). */
     fun onForeground(inFront: Boolean) {
@@ -78,9 +124,18 @@ class ScreensaverController @Inject constructor(val settings: ScreensaverSetting
             while (isActive) {
                 delay(CHECK_MS)
                 val idle = SystemClock.uptimeMillis() - lastActivity
-                val delayMs = IdlePolicy.delayMs(settings.delayMin.value, pausedHere.value.isNotEmpty())
+                // Second guard: a player that is playing or buffering holds the screen on
+                // (ScreenAwake). Whatever the screens report, never start over it.
+                val playing = ScreenAwake.anyHeld()
+                if (playing) {
+                    lastActivity = SystemClock.uptimeMillis()
+                    if (_showing.value) hide() // playback started under it (e.g. from a phone)
+                }
+                // A hero trailer or clip with its first frame on screen holds it back too,
+                // without restarting the idle time (it can start in the gap between clips).
+                val delayMs = IdlePolicy.delayMs(settings.delayMin.value, waitLonger.tags())
                 if (IdlePolicy.shouldStart(settings.enabled.value, foreground, _showing.value,
-                        blockers.value.isNotEmpty() || !windowFocused, idle, delayMs)) {
+                        !blockers.isEmpty() || !windowFocused || playing || previewPlaying, idle, delayMs)) {
                     _showing.value = true
                 }
             }
@@ -96,6 +151,9 @@ class ScreensaverController @Inject constructor(val settings: ScreensaverSetting
         if (focused && !windowFocused) lastActivity = SystemClock.uptimeMillis()
         windowFocused = focused
     }
+
+    /** A hero preview (trailer or clip on Home or a details page) is playing on screen. */
+    fun onPreviewPlaying(playing: Boolean) { previewPlaying = playing }
 
     /** Any user input that isn't a key (touch, mouse, a remote's pointer). */
     fun onUserActivity() { lastActivity = SystemClock.uptimeMillis() }
@@ -131,27 +189,23 @@ class ScreensaverController @Inject constructor(val settings: ScreensaverSetting
         lastActivity = SystemClock.uptimeMillis()
     }
 
-    /** Something is being watched: no screen saver (and end one that's showing). */
-    fun block(tag: String) {
-        blockers.value = blockers.value + tag
+    /** The screen owning [token] is being watched: no screen saver (and end one that's showing). */
+    fun block(token: Any, tag: String) {
+        blockers.add(token, tag)
         if (_showing.value) hide()
     }
 
-    fun unblock(tag: String) {
-        if (tag !in blockers.value) return
-        blockers.value = blockers.value - tag
-        lastActivity = SystemClock.uptimeMillis() // the idle time starts when watching stops
+    fun unblock(token: Any) {
+        if (blockers.remove(token)) lastActivity = SystemClock.uptimeMillis() // the idle time starts when watching stops
     }
 
-    /** Something watchable is on screen but paused (a movie): the longer wait applies. */
-    fun pause(tag: String) {
-        pausedHere.value = pausedHere.value + tag
+    /** The screen owning [token] is a paused movie or a place with a longer wait ([IdlePolicy.PLACE_FACTORS]). */
+    fun pause(token: Any, tag: String) {
+        waitLonger.add(token, tag)
         lastActivity = SystemClock.uptimeMillis()
     }
 
-    fun unpause(tag: String) {
-        pausedHere.value = pausedHere.value - tag
-    }
+    fun unpause(token: Any) { waitLonger.remove(token) }
 
     private companion object { const val CHECK_MS = 1_000L }
 }
@@ -166,8 +220,16 @@ val LocalScreensaver = staticCompositionLocalOf<ScreensaverController?> { null }
 @Composable
 fun BlockScreensaver(tag: String, active: Boolean = true) {
     val saver = LocalScreensaver.current ?: return
-    DisposableEffect(saver, tag, active) {
-        if (active) saver.block(tag) else saver.pause(tag)
-        onDispose { if (active) saver.unblock(tag) else saver.unpause(tag) }
+    val token = remember { Any() } // this screen instance (two can share a tag during a hand-over)
+    DisposableEffect(saver, token, tag, active) {
+        if (active) saver.block(token, tag) else saver.pause(token, tag)
+        onDispose { if (active) saver.unblock(token) else saver.unpause(token) }
     }
 }
+
+/**
+ * This screen is a place with a longer wait before the screen saver (a details
+ * page, Search, Settings): the tag picks it from [IdlePolicy.PLACE_FACTORS].
+ */
+@Composable
+fun ScreensaverPlace(tag: String) = BlockScreensaver(tag, active = false)
