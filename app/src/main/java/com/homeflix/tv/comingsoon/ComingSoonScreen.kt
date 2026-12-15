@@ -18,6 +18,7 @@ import androidx.compose.ui.graphics.Shadow
 import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.unit.Dp
 import com.homeflix.tv.presentation.ui.InfoTagDeck
+import com.homeflix.tv.presentation.ui.BrandWordmark
 import com.homeflix.tv.presentation.ui.TagPace
 import com.homeflix.tv.presentation.ui.TitleLogo
 import com.homeflix.tv.presentation.ui.rememberRevealStage
@@ -172,9 +173,6 @@ fun ComingSoonContent(state: ComingSoonState, c: ComingSoonController, onExit: (
             // The red tag at the top left: plays over the trailer whether or not the details show.
             if (item != null) {
                 val next = state.items.getOrNull((state.index + 1) % state.items.size.coerceAtLeast(1))?.takeIf { state.items.size > 1 }
-                // A soft shade behind the tag so a bright sky in the trailer can't wash it out.
-                Box(Modifier.fillMaxWidth().height((110 * k).dp)
-                    .background(Brush.verticalGradient(0f to Color(0x66000000), 1f to Color.Transparent)))
                 InfoTagDeck(
                     tags = ComingSoonTags.of(item, next),
                     key = "${item.key}#${state.revealId}",
@@ -206,9 +204,7 @@ private const val REVEAL_STEPS = 6
 private fun Overlay(state: ComingSoonState, item: ComingSoonItem, stage: State<Int>, k: Float, screenH: Dp) {
     val browsing = state.zone == CsZone.STRIP
     Box(Modifier.fillMaxWidth().height(screenH * 0.62f).testTag("cs_overlay")) {
-        // Legibility over any trailer: a wash rising from the bottom, a little deeper on the left.
-        Box(Modifier.fillMaxSize().background(Brush.verticalGradient(0f to Color.Transparent, 0.3f to Color(0x66000000), 1f to Color(0xF2000000))))
-        Box(Modifier.fillMaxSize().background(Brush.horizontalGradient(0f to Color(0x99000000), 0.55f to Color(0x22000000), 1f to Color.Transparent)))
+        // No dark panel: the trailer shows through, and the text carries its own shadow.
 
         Column(
             Modifier.align(Alignment.BottomStart).fillMaxWidth()
@@ -228,18 +224,8 @@ private fun Overlay(state: ComingSoonState, item: ComingSoonItem, stage: State<I
                     SizedImage(item.posterUrl ?: item.backdropUrl, 104.dp, 156.dp, Modifier.fillMaxSize(), contentDescription = item.title)
                 }
                 Column(Modifier.padding(start = (22 * k).dp).widthIn(max = (620 * k).dp)) {
-                    // 3. The kind line, over the title like Netflix's "SERIES".
-                    Row(verticalAlignment = Alignment.CenterVertically, modifier = Modifier.revealStep(stage, 3, rise = 10.dp)) {
-                        val kind = buildList {
-                            add(if (item.isSeries) "SERIES" else "MOVIE")
-                            item.releaseLabel?.takeIf { it.isNotBlank() }?.let { add(it.uppercase()) }
-                        }.joinToString("  ·  ")
-                        Text(kind, color = Tv.TextSecondary, fontSize = (12 * k).sp, fontWeight = FontWeight.Bold, letterSpacing = 2.sp)
-                        if (item.rank > 0) {
-                            Text("#${item.rank} in ${if (item.isSeries) "Series" else "Movies"}", color = Color.White, fontSize = (11 * k).sp, fontWeight = FontWeight.Bold,
-                                modifier = Modifier.padding(start = 12.dp).clip(RoundedCornerShape(3.dp)).background(Tv.Red).padding(horizontal = 6.dp, vertical = 1.dp))
-                        }
-                    }
+                    // 3. Only the HomeFlix mark over the title: the tag at the top left already says what it is.
+                    BrandWordmark(Modifier.revealStep(stage, 3, rise = 10.dp), fontSize = (15 * k).sp, markSize = (12 * k).dp)
                     // 2. The title as its logo (text only when the title has no logo).
                     val logoH = ((if (state.details || browsing) 50 else 74) * k).dp
                     Box(Modifier.padding(top = (6 * k).dp).height(logoH).revealStep(stage, 2, rise = (12 * k).dp), contentAlignment = Alignment.BottomStart) {

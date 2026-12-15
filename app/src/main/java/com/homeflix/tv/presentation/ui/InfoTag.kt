@@ -96,7 +96,7 @@ fun InfoTagDeck(tags: List<InfoTag>, key: Any?, modifier: Modifier = Modifier, s
     val tag = shown ?: return
     val density = LocalDensity.current
     val slidePx = with(density) { (14 * scale).dp.toPx() }
-    val barH = (36 * scale).dp
+    val barH = (28 * scale).dp
     Row(
         modifier
             .testTag("info_tag")
@@ -114,12 +114,12 @@ fun InfoTagDeck(tags: List<InfoTag>, key: Any?, modifier: Modifier = Modifier, s
                     transformOrigin = TransformOrigin(0f, 0.5f)
                 }
                 .background(Tv.Red)
-                .padding(horizontal = (12 * scale).dp),
+                .padding(horizontal = (10 * scale).dp),
             contentAlignment = Alignment.Center
         ) {
             Text(
-                tag.label, color = Color.White, fontSize = (13 * scale).sp, fontWeight = FontWeight.Black,
-                letterSpacing = (1.6 * scale).sp, maxLines = 1,
+                tag.label, color = Color.White, fontSize = (10 * scale).sp, fontWeight = FontWeight.Black,
+                letterSpacing = (1.3 * scale).sp, maxLines = 1,
                 modifier = Modifier.graphicsLayer { alpha = ((enter.value - 0.35f) / 0.4f).coerceIn(0f, 1f) }
             )
         }
@@ -133,12 +133,12 @@ fun InfoTagDeck(tags: List<InfoTag>, key: Any?, modifier: Modifier = Modifier, s
                         translationX = -(1f - a) * slidePx
                     }
                     .background(Color(0xD90B0B0B))
-                    .padding(horizontal = (14 * scale).dp),
+                    .padding(horizontal = (11 * scale).dp),
                 contentAlignment = Alignment.CenterStart
             ) {
                 Text(
                     tag.text, maxLines = 1, overflow = TextOverflow.Ellipsis,
-                    style = TextStyle(color = Color.White, fontSize = (16 * scale).sp, fontWeight = FontWeight.Bold,
+                    style = TextStyle(color = Color.White, fontSize = (12 * scale).sp, fontWeight = FontWeight.Bold,
                         shadow = Shadow(Color.Black, blurRadius = 6f)),
                     modifier = Modifier.widthIn(max = (420 * scale).dp)
                 )

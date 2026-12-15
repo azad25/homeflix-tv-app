@@ -41,6 +41,7 @@ import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.key
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberUpdatedState
@@ -82,8 +83,7 @@ import kotlinx.coroutines.withTimeoutOrNull
  * The Netflix-style screen saver, drawn over the whole app while
  * [ScreensaverController.showing]. Each slide is an upcoming trailer or a
  * clip of a movie just added: its backdrop drifts in slowly, then the clip
- * takes over full screen. After [MAX_RUN_MS] it fades to black and lets the
- * TV's own sleep timer work.
+ * takes over full screen. It keeps playing until a key is pressed and never fades to black.
  *
  * The words, Netflix-clip style and slower than Coming Soon (this is ambient):
  * 1. A red tag slides in at the top left ("COMING SOON · Atlas Falls"), then
@@ -114,7 +114,6 @@ fun ScreensaverOverlay(controller: ScreensaverController, repository: Screensave
 }
 
 private const val FADE_IN_MS = 900
-private const val MAX_RUN_MS = 30 * 60_000L
 private const val ART_LEAD_MS = 2_500L      // the backdrop shows alone before the clip takes over
 private const val STILL_SLIDE_MS = 12_000L  // a slide with no clip
 private const val MAX_CLIP_MS = 45_000L     // a clip with no set length
@@ -152,7 +151,7 @@ private fun ScreensaverScreen(controller: ScreensaverController, repository: Scr
 
     // Keep the TV awake while slides play; after a long while, fade to black and let it sleep.
     var resting by remember { mutableStateOf(false) }
-    LaunchedEffect(Unit) { delay(MAX_RUN_MS); resting = true }
+    // The user wants it to keep playing, never black out (a black screen reads as a TV that went off).
     val view = LocalView.current
     DisposableEffect(resting) {
         view.keepScreenOn = !resting
@@ -160,6 +159,8 @@ private fun ScreensaverScreen(controller: ScreensaverController, repository: Scr
     }
 
     var slide by remember { mutableStateOf<SaverSlide?>(null) }
+    // The last slide's backdrop stays underneath, so a backdrop that is still loading never shows black.
+    var behind by remember { mutableStateOf<SaverSlide?>(null) }
     var artVisible by remember { mutableStateOf(true) }
     var details by remember { mutableStateOf(true) }
     // Counts slides, so the same title coming round again still replays its reveal.
@@ -178,6 +179,7 @@ private fun ScreensaverScreen(controller: ScreensaverController, repository: Scr
         while (isActive) {
             val list = latest
             val s = list[index % list.size]
+            behind = slide ?: s
             slide = s
             slideSeq++
             leaving = false
@@ -228,6 +230,7 @@ private fun ScreensaverScreen(controller: ScreensaverController, repository: Scr
     Box(Modifier.fillMaxSize().background(Color.Black)) {
         val s = slide
         if (s != null) {
+            behind?.let { key(it.key) { SlideArt(it, moving = false) } }
             // The clip, underneath; never faded or scaled itself (that costs frames on TV GPUs).
             SaverVideo(player)
             val artAlpha by animateFloatAsState(if (artVisible) 1f else 0f, tween(ART_FADE_MS), label = "saverArt")
