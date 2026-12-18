@@ -7,9 +7,11 @@ import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.IntrinsicSize
 import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.layout.widthIn
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
@@ -55,6 +57,9 @@ data class TagPace(
     val cycles: Int = 2
 )
 
+/** BOXED: red label box + dark title slab (Coming Soon). BAR: a thick red bar beside plain white text (screen saver). */
+enum class TagStyle { BOXED, BAR }
+
 private const val TAG_IN_MS = 650
 private const val TAG_OUT_MS = 380
 
@@ -68,7 +73,14 @@ private const val TAG_OUT_MS = 380
  * so the text is laid out once per tag and never recomposed per frame.
  */
 @Composable
-fun InfoTagDeck(tags: List<InfoTag>, key: Any?, modifier: Modifier = Modifier, scale: Float = 1f, pace: TagPace = TagPace()) {
+fun InfoTagDeck(
+    tags: List<InfoTag>,
+    key: Any?,
+    modifier: Modifier = Modifier,
+    scale: Float = 1f,
+    pace: TagPace = TagPace(),
+    style: TagStyle = TagStyle.BOXED
+) {
     val latest by rememberUpdatedState(tags)
     var shown by remember(key) { mutableStateOf<InfoTag?>(null) }
     val enter = remember(key) { Animatable(0f) }
@@ -96,6 +108,10 @@ fun InfoTagDeck(tags: List<InfoTag>, key: Any?, modifier: Modifier = Modifier, s
     val tag = shown ?: return
     val density = LocalDensity.current
     val slidePx = with(density) { (14 * scale).dp.toPx() }
+    if (style == TagStyle.BAR) {
+        BarTag(tag, modifier, scale, slidePx, { enter.value }, { leave.value })
+        return
+    }
     val barH = (28 * scale).dp
     Row(
         modifier
@@ -182,5 +198,56 @@ fun Modifier.revealStep(stage: State<Int>, step: Int, rise: Dp = 18.dp, duration
         val v = if (stage.value >= step) a.value else 0f
         alpha = v
         translationY = (1f - v) * risePx
+    }
+}
+
+/**
+ * The screen saver's tag: a short, thick red bar standing beside two lines of
+ * white text (the small label over the title), with a soft shadow so it reads
+ * over any picture. No boxes behind the text.
+ */
+@Composable
+private fun BarTag(tag: InfoTag, modifier: Modifier, scale: Float, slidePx: Float, enter: () -> Float, leave: () -> Float) {
+    val shadow = Shadow(Color.Black.copy(alpha = 0.85f), offset = androidx.compose.ui.geometry.Offset(0f, 2f), blurRadius = 10f)
+    Row(
+        modifier
+            .testTag("info_tag")
+            .height(IntrinsicSize.Min)
+            .graphicsLayer {
+                alpha = 1f - leave()
+                translationY = -leave() * slidePx * 0.5f
+            },
+        verticalAlignment = Alignment.CenterVertically
+    ) {
+        // The bar grows from its middle, then the words slide in beside it.
+        Box(
+            Modifier.width((5 * scale).dp).fillMaxHeight()
+                .graphicsLayer {
+                    scaleY = (enter() / 0.45f).coerceIn(0f, 1f)
+                    transformOrigin = TransformOrigin(0.5f, 0.5f)
+                }
+                .background(Tv.Red)
+        )
+        Column(
+            Modifier.padding(start = (12 * scale).dp, top = (2 * scale).dp, bottom = (2 * scale).dp)
+                .graphicsLayer {
+                    val a = ((enter() - 0.3f) / 0.6f).coerceIn(0f, 1f)
+                    alpha = a
+                    translationX = -(1f - a) * slidePx
+                }
+        ) {
+            Text(
+                tag.label, maxLines = 1,
+                style = TextStyle(color = Color.White.copy(alpha = 0.92f), fontSize = (11 * scale).sp, fontWeight = FontWeight.Black,
+                    letterSpacing = (1.6 * scale).sp, shadow = shadow)
+            )
+            if (tag.text.isNotBlank()) {
+                Text(
+                    tag.text, maxLines = 1, overflow = TextOverflow.Ellipsis,
+                    style = TextStyle(color = Color.White, fontSize = (17 * scale).sp, fontWeight = FontWeight.Bold, shadow = shadow),
+                    modifier = Modifier.widthIn(max = (460 * scale).dp)
+                )
+            }
+        }
     }
 }

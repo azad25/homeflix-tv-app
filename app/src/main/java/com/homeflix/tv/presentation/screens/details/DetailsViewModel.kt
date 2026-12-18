@@ -42,11 +42,15 @@ class DetailsViewModel @Inject constructor(
     private val _state = MutableStateFlow(DetailsState())
     val state: StateFlow<DetailsState> = _state.asStateFlow()
     private var loadedId = -1
+    private var loadJob: kotlinx.coroutines.Job? = null
 
     fun load(id: Int) {
         if (loadedId == id) { refreshProgress(); return }
+        // Another title picked from More Like This reuses this page: start clean, so nothing
+        // of the last title (list state, progress, rating, its similar row) shows on the new one.
+        if (loadedId != -1) { loadJob?.cancel(); _state.value = DetailsState() }
         loadedId = id
-        viewModelScope.launch {
+        loadJob = viewModelScope.launch {
             val media = runCatching {
                 kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.Default) {
                     withTimeoutOrNull(10_000) { repo.getMediaById(id.toString()).first().getOrNull() }

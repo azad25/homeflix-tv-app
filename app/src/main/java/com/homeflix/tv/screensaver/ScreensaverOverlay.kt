@@ -24,6 +24,7 @@ import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.ui.graphics.Shadow
 import com.homeflix.tv.presentation.ui.InfoTagDeck
 import com.homeflix.tv.presentation.ui.TagPace
+import com.homeflix.tv.presentation.ui.TagStyle
 import com.homeflix.tv.presentation.ui.rememberRevealStage
 import com.homeflix.tv.presentation.ui.revealStep
 import androidx.compose.foundation.layout.Column
@@ -68,7 +69,6 @@ import androidx.compose.ui.unit.sp
 import androidx.compose.ui.viewinterop.AndroidView
 import androidx.media3.common.util.UnstableApi
 import com.homeflix.tv.core.PreviewPlayer
-import com.homeflix.tv.presentation.ui.BrandWordmark
 import com.homeflix.tv.presentation.ui.SizedImage
 import com.homeflix.tv.presentation.ui.TitleLogo
 import com.homeflix.tv.presentation.ui.Tv
@@ -253,7 +253,8 @@ private fun ScreensaverScreen(controller: ScreensaverController, repository: Scr
                     key = slideSeq,
                     modifier = Modifier.align(Alignment.TopStart).padding(start = (64 * k).dp, top = (40 * k).dp),
                     scale = k,
-                    pace = TagPace(startMs = 600, holdMs = 3_600, gapMs = 700, restMs = 20_000, cycles = 1)
+                    pace = TagPace(startMs = 600, holdMs = 3_600, gapMs = 700, restMs = 20_000, cycles = 1),
+                    style = TagStyle.BAR
                 )
                 SlideInfo(
                     s, details, { progress.value }, stage, k,
@@ -345,18 +346,8 @@ private fun SlideInfo(s: SaverSlide, details: Boolean, progress: () -> Float, st
             SizedImage(s.posterUrl ?: s.backdropUrl, 112.dp, 168.dp, Modifier.fillMaxSize(), contentDescription = s.title)
         }
         Column(Modifier.widthIn(max = (560 * k).dp)) {
-            // 3. The small HomeFlix mark and what this is, like Netflix's "N FILM".
-            Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(12.dp),
-                modifier = Modifier.revealStep(stage, 3, rise = 10.dp, durationMs = 600)) {
-                BrandWordmark(fontSize = (15 * k).sp, markSize = (12 * k).dp)
-                Text(
-                    SaverText.badge(s),
-                    color = if (s.isComingSoon) Tv.Red else Color.White,
-                    fontSize = (12 * k).sp, fontWeight = FontWeight.Bold, letterSpacing = 2.sp
-                )
-            }
-            // 2. The title logo.
-            Box(Modifier.padding(top = (10 * k).dp).revealStep(stage, 2, rise = (14 * k).dp, durationMs = 700)) {
+            // 2. The title logo. (What kind of slide it is shows in the top-left tag, not above the logo.)
+            Box(Modifier.revealStep(stage, 2, rise = (14 * k).dp, durationMs = 700)) {
                 TitleLogo(
                     logoUrl = s.logoUrl,
                     title = s.title,

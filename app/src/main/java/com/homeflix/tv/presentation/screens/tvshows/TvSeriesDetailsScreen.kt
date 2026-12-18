@@ -27,6 +27,7 @@ import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.key
 import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
@@ -90,7 +91,10 @@ fun TvSeriesDetailsScreen(
         Box(Modifier.fillMaxSize().background(Tv.Background)) {
             val series = state.series
             when {
-                series != null -> SeriesContent(series, state, navigator, onSeason = vm::selectSeason, onMyList = vm::toggleMyList, onRate = vm::rate)
+                // Keyed by show: a pick from More Like This opens a fresh page at the top with focus on Play.
+                series != null -> key(series.id) {
+                    SeriesContent(series, state, navigator, onSeason = vm::selectSeason, onMyList = vm::toggleMyList, onRate = vm::rate)
+                }
                 state.loading -> LoadingState()
                 else -> ErrorState(state.error ?: "Couldn't load this show.", onRetry = { vm.load(seriesId) })
             }
@@ -115,7 +119,14 @@ private fun SeriesContent(series: TvSeries, state: SeriesState, navigator: AppNa
 
     LaunchedEffect(series.id) {
         withFrameNanos { }
-        if (!registry.tryFocus(savedFocus)) runCatching { play.requestFocus() }
+        if (registry.tryFocus(savedFocus)) return@LaunchedEffect
+        section = 0
+        listState.scrollToItem(0)
+        // The header can take a frame or two to lay out; try until Play takes focus.
+        repeat(6) {
+            if (runCatching { play.requestFocus() }.isSuccess) return@LaunchedEffect
+            withFrameNanos { }
+        }
     }
 
     // Episodes always play directly (with their own resume point).
@@ -196,6 +207,23 @@ private fun SeriesContent(series: TvSeries, state: SeriesState, navigator: AppNa
                             // Episodes sit right under the season chips (the chips stay
                             // in view) rather than jumping to the top on their own.
                             if (it.hasFocus) { section = idx; scope.launch { listState.glideTo(if (idx == 2) 1 else idx) } }
+                        }
+                    )
+                }
+            }
+            state.similar?.let { row ->
+                // Other shows that share this one's genres; opening one replaces this page.
+                val idx = 1 + (if (state.seasons.size > 1) 1 else 0) + (if (state.episodes != null) 1 else 0)
+                item(key = "similar") {
+                    TileRow(
+                        row = row,
+                        active = section == idx,
+                        registry = registry,
+                        actions = navigator,
+                        onTileFocused = {},
+                        topPadding = 6.dp,
+                        modifier = Modifier.onFocusChanged {
+                            if (it.hasFocus) { section = idx; scope.launch { listState.glideTo(idx) } }
                         }
                     )
                 }

@@ -22,13 +22,17 @@ class ComingSoonPanelViewModel @Inject constructor(private val repo: ComingSoonR
     private val _item = MutableStateFlow<ComingSoonItem?>(null)
     val item: StateFlow<ComingSoonItem?> = _item.asStateFlow()
     private var loaded: String? = null
+    private var job: kotlinx.coroutines.Job? = null
 
     fun load(mediaType: String, tmdbId: Int?) {
-        if (tmdbId == null || tmdbId <= 0) return
-        val key = "$mediaType:$tmdbId"
-        if (loaded == key) return
+        val key = if (tmdbId == null || tmdbId <= 0) null else "$mediaType:$tmdbId"
+        if (loaded == key && key != null) return
+        // A title page reused for another title (More Like This): drop the last title's panel first.
+        job?.cancel()
+        _item.value = null
         loaded = key
-        viewModelScope.launch { _item.value = repo.title(mediaType, tmdbId) }
+        if (key == null) return
+        job = viewModelScope.launch { _item.value = repo.title(mediaType, tmdbId!!) }
     }
 
     /** Optimistic, rolled back on failure, then refreshed for the server's status. */

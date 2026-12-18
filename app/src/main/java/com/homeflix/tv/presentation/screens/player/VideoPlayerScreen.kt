@@ -10,6 +10,11 @@ import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
 import androidx.compose.animation.slideInHorizontally
 import androidx.compose.animation.slideOutHorizontally
+import androidx.compose.ui.text.style.TextAlign
+import androidx.compose.ui.graphics.StrokeJoin
+import androidx.compose.ui.graphics.drawscope.Stroke
+import androidx.compose.animation.slideOutVertically
+import androidx.compose.animation.slideInVertically
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.focusable
@@ -90,6 +95,11 @@ import androidx.media3.common.util.UnstableApi
 import androidx.media3.ui.AspectRatioFrameLayout
 import androidx.media3.ui.CaptionStyleCompat
 import androidx.media3.ui.PlayerView
+import androidx.media3.ui.SubtitleView
+import androidx.media3.common.text.CueGroup
+import android.graphics.Typeface
+import android.view.View
+import android.widget.FrameLayout
 import com.homeflix.tv.presentation.ui.KeepScreenOnWhilePlaying
 import com.homeflix.tv.presentation.ui.MediaFormat
 import com.homeflix.tv.presentation.ui.PillButton
@@ -259,7 +269,8 @@ fun VideoPlayerScreen(
     ) {
         // No screen saver while playing; released on pause, end or exit.
         KeepScreenOnWhilePlaying(player)
-        PlayerSurface(player)
+        val subtitleSize by vm.subtitleSize.collectAsState()
+        PlayerSurface(player, subtitleSize)
 
         // Root key target while controls are hidden.
         Box(
@@ -303,7 +314,7 @@ fun VideoPlayerScreen(
                 onBack = { exit() },
                 onRestart = { vm.restart(); touch() },
                 onMyList = { vm.toggleMyList(); touch() },
-                onTracks = { panel = Panel.TRACKS },
+                onTracks = { panel = Panel.TRACKS; controlsVisible = false }, // the panel takes the lower half
                 onSpeed = { panel = Panel.SPEED },
                 onNext = { ui.nextEpisode?.let { onPlayNext(it.id) } },
                 onInteract = { touch() }
@@ -316,17 +327,23 @@ fun VideoPlayerScreen(
 
         NextEpisodeCard(ui, player, visible = !controlsVisible && panel == Panel.NONE, onPlayNext = onPlayNext)
 
+        // Audio & Subtitles: the lower half of the screen, so the picture stays in view above it.
         AnimatedVisibility(
-            visible = panel != Panel.NONE,
+            visible = panel == Panel.TRACKS,
+            enter = slideInVertically(tween(240)) { it / 4 } + fadeIn(tween(240)),
+            exit = slideOutVertically(tween(160)) { it / 4 } + fadeOut(tween(160)),
+            modifier = Modifier.align(Alignment.BottomStart)
+        ) {
+            val subtitleSize by vm.subtitleSize.collectAsState()
+            TracksPanel(ui, subtitleSize, onAudio = vm::selectAudio, onText = vm::selectText, onSize = vm::setSubtitleSize)
+        }
+        AnimatedVisibility(
+            visible = panel == Panel.SPEED,
             enter = slideInHorizontally(tween(220)) { it / 3 } + fadeIn(tween(220)),
             exit = slideOutHorizontally(tween(160)) { it / 3 } + fadeOut(tween(160)),
             modifier = Modifier.align(Alignment.CenterEnd)
         ) {
-            when (panel) {
-                Panel.TRACKS -> TracksPanel(ui, onAudio = vm::selectAudio, onText = vm::selectText)
-                Panel.SPEED -> SpeedPanel(ui.speed) { vm.setSpeed(it); panel = Panel.NONE; showControls() }
-                Panel.NONE -> Unit
-            }
+            SpeedPanel(ui.speed) { vm.setSpeed(it); panel = Panel.NONE; showControls() }
         }
 
         val castNotice by vm.castNotice.collectAsState()
@@ -358,11 +375,11 @@ fun VideoPlayerScreen(
 
 @UnstableApi
 @Composable
-private fun PlayerSurface(player: Player) {
+private fun PlayerSurface(player: Player, size: SubtitleSize) {
     AndroidView(
         factory = { ctx ->
-            PlayerView(ctx).apply {
-                layoutParams = ViewGroup.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT)
+            val playerView = PlayerView(ctx).apply {
+                layoutParams = FrameLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT)
                 useController = false
                 setShowBuffering(PlayerView.SHOW_BUFFERING_NEVER)
                 setShutterBackgroundColor(android.graphics.Color.BLACK)
@@ -370,28 +387,54 @@ private fun PlayerSurface(player: Player) {
                 resizeMode = AspectRatioFrameLayout.RESIZE_MODE_FIT
                 isFocusable = false
                 isFocusableInTouchMode = false
-                subtitleView?.apply {
-                    setStyle(
-                        CaptionStyleCompat(
-                            android.graphics.Color.WHITE,
-                            android.graphics.Color.TRANSPARENT,
-                            android.graphics.Color.TRANSPARENT,
-                            CaptionStyleCompat.EDGE_TYPE_DROP_SHADOW,
-                            android.graphics.Color.BLACK,
-                            null
-                        )
-                    )
-                    setFractionalTextSize(0.052f)
-                    setBottomPaddingFraction(0.08f)
-                    setApplyEmbeddedStyles(false)
-                }
+                // Its own subtitle view would draw the cues raw; ours below draws them cleaned.
+                subtitleView?.visibility = View.GONE
                 this.player = player
             }
+            // Every subtitle (sidecar file, embedded track, HLS/WebVTT, ISP stream) goes through
+            // here: tags removed, italics kept, white bold with a black outline, low on the screen.
+            val subtitles = SubtitleView(ctx).apply {
+                layoutParams = FrameLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT)
+                setStyle(
+                    CaptionStyleCompat(
+                        android.graphics.Color.WHITE,
+                        android.graphics.Color.TRANSPARENT,
+                        android.graphics.Color.TRANSPARENT,
+                        CaptionStyleCompat.EDGE_TYPE_OUTLINE,
+                        android.graphics.Color.BLACK,
+                        Typeface.create(Typeface.SANS_SERIF, Typeface.BOLD)
+                    )
+                )
+                setApplyEmbeddedStyles(true) // italics/bold from the file; colours are dropped in SubtitleCues
+                setApplyEmbeddedFontSizes(false)
+                setFractionalTextSize(size.fraction)
+                setBottomPaddingFraction(SubtitleSize.BOTTOM_PADDING)
+                setCues(runCatching { SubtitleCues.clean(player.currentCues.cues) }.getOrDefault(emptyList()))
+            }
+            val listener = object : Player.Listener {
+                override fun onCues(cueGroup: CueGroup) {
+                    subtitles.setCues(runCatching { SubtitleCues.clean(cueGroup.cues) }.getOrDefault(cueGroup.cues))
+                }
+            }
+            player.addListener(listener)
+            FrameLayout(ctx).apply {
+                addView(playerView)
+                addView(subtitles)
+                tag = SurfaceParts(playerView, subtitles, listener)
+            }
         },
-        onRelease = { it.player = null },
+        update = { (it.tag as? SurfaceParts)?.subtitles?.setFractionalTextSize(size.fraction) },
+        onRelease = {
+            (it.tag as? SurfaceParts)?.let { parts ->
+                player.removeListener(parts.listener)
+                parts.playerView.player = null
+            }
+        },
         modifier = Modifier.fillMaxSize()
     )
 }
+
+private class SurfaceParts(val playerView: PlayerView, val subtitles: SubtitleView, val listener: Player.Listener)
 
 // ----------------------------------------------------------------------------- controls
 
@@ -667,34 +710,66 @@ private fun NextEpisodeCard(ui: PlayerUiState, player: Player, visible: Boolean,
 // ----------------------------------------------------------------------------- panels
 
 @Composable
-private fun TracksPanel(ui: PlayerUiState, onAudio: (TrackOption) -> Unit, onText: (TrackOption?) -> Unit) {
+private fun TracksPanel(
+    ui: PlayerUiState,
+    size: SubtitleSize,
+    onAudio: (TrackOption) -> Unit,
+    onText: (TrackOption?) -> Unit,
+    onSize: (SubtitleSize) -> Unit
+) {
     val first = remember { FocusRequester() }
     LaunchedEffect(Unit) { withFrameNanos { }; runCatching { first.requestFocus() } }
-    Row(
-        Modifier
-            .fillMaxHeight()
-            .width(640.dp)
-            .background(Brush.horizontalGradient(0f to Color(0xCC000000), 0.2f to Color(0xF2141414)))
-            .padding(start = 72.dp, top = 64.dp, end = 40.dp)
-    ) {
-        Column(Modifier.weight(1f)) {
-            Text("Audio", color = Color.White, fontSize = 22.sp, fontWeight = FontWeight.Bold)
-            LazyColumn(Modifier.padding(top = 14.dp)) {
+    BoxWithConstraints(Modifier.fillMaxWidth()) {
+        // Half the screen, never less than 300dp (room for a few rows on any TV).
+        val panelHeight = maxOf((maxHeight.takeIf { it != Dp.Infinity } ?: 540.dp) * 0.5f, 300.dp)
+        Row(
+            Modifier
+                .fillMaxWidth()
+                .height(panelHeight)
+                .background(Brush.verticalGradient(0f to Color(0x00000000), 0.18f to Color(0xE6101010), 1f to Color(0xF70A0A0A)))
+                .padding(start = 72.dp, top = 52.dp, end = 72.dp, bottom = 24.dp),
+            horizontalArrangement = Arrangement.spacedBy(36.dp)
+        ) {
+            // Widths follow what each list holds: track names are long, sizes are one word.
+            PanelColumn("Audio", Modifier.width(300.dp)) {
                 if (ui.audioTracks.isEmpty()) item { OptionRow("Default", true, {}, Modifier.focusRequester(first)) }
                 items(ui.audioTracks, key = { it.id }) { t ->
                     OptionRow(t.label, t.selected, { onAudio(t) },
                         if (t == ui.audioTracks.first()) Modifier.focusRequester(first) else Modifier)
                 }
             }
-        }
-        Spacer(Modifier.width(24.dp))
-        Column(Modifier.weight(1f)) {
-            Text("Subtitles", color = Color.White, fontSize = 22.sp, fontWeight = FontWeight.Bold)
-            LazyColumn(Modifier.padding(top = 14.dp)) {
+            PanelColumn("Subtitles", Modifier.width(320.dp)) {
                 item { OptionRow("Off", ui.textTracks.none { it.selected }, { onText(null) }) }
                 items(ui.textTracks, key = { it.id }) { t -> OptionRow(t.label, t.selected, { onText(t) }) }
             }
+            PanelColumn("Subtitle Size", Modifier.width(220.dp)) {
+                items(SubtitleSize.entries, key = { it.name }) { s -> OptionRow(s.label, s == size, { onSize(s) }) }
+            }
+            // What the subtitles will look like (the real ones sit under this panel while it's open).
+            Box(Modifier.weight(1f).fillMaxHeight().padding(top = 40.dp), contentAlignment = Alignment.TopCenter) {
+                SubtitleSample(size, screenHeight = maxHeight.takeIf { it != Dp.Infinity } ?: 540.dp)
+            }
         }
+    }
+}
+
+@Composable
+private fun PanelColumn(title: String, modifier: Modifier, content: androidx.compose.foundation.lazy.LazyListScope.() -> Unit) {
+    Column(modifier.fillMaxHeight()) {
+        Text(title, color = Color.White, fontSize = 20.sp, fontWeight = FontWeight.Bold)
+        LazyColumn(Modifier.padding(top = 12.dp).weight(1f), content = content)
+    }
+}
+
+/** A line drawn the way the player draws subtitles: white, bold, black outline, at the chosen size. */
+@Composable
+private fun SubtitleSample(size: SubtitleSize, screenHeight: Dp) {
+    val fontSize = (screenHeight.value * size.fraction).sp
+    val text = "This is how subtitles will look."
+    Box {
+        Text(text, fontSize = fontSize, fontWeight = FontWeight.Bold, textAlign = TextAlign.Center,
+            style = TextStyle(color = Color.Black, drawStyle = Stroke(width = 5f, join = StrokeJoin.Round)))
+        Text(text, fontSize = fontSize, fontWeight = FontWeight.Bold, color = Color.White, textAlign = TextAlign.Center)
     }
 }
 

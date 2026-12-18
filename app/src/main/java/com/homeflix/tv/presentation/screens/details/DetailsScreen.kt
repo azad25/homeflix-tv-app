@@ -15,6 +15,7 @@ import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.key
 import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
@@ -71,7 +72,9 @@ fun DetailsScreen(
         Box(Modifier.fillMaxSize().background(Tv.Background)) {
             val media = state.media
             when {
-                media != null -> DetailsContent(media, state, navigator, onMyList = vm::toggleMyList, onRate = vm::rate)
+                // Keyed by title: a pick from More Like This opens a fresh page at the top, with
+                // focus on Play, instead of keeping the old page's scroll and focus.
+                media != null -> key(media.id) { DetailsContent(media, state, navigator, onMyList = vm::toggleMyList, onRate = vm::rate) }
                 state.loading -> LoadingState()
                 else -> ErrorState(state.error ?: "Couldn't load this title.", onRetry = { vm.load(mediaId) })
             }
@@ -92,8 +95,13 @@ private fun DetailsContent(media: Media, state: DetailsState, navigator: AppNavi
     LaunchedEffect(media.tmdbId) { csVm.load("movie", media.tmdbId) }
     val comingSoon by csVm.item.collectAsState()
     LaunchedEffect(media.id) {
-        withFrameNanos { }
-        runCatching { play.requestFocus() }
+        section = 0
+        listState.scrollToItem(0)
+        // The header can take a frame or two to lay out after a title change; try until Play takes focus.
+        repeat(6) {
+            withFrameNanos { }
+            if (runCatching { play.requestFocus() }.isSuccess) return@LaunchedEffect
+        }
     }
     val tile = remember(media) { Tiles.movie(media, "d") }
     val credits = remember(media) {

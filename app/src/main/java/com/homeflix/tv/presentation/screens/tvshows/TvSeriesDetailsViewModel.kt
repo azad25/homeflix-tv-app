@@ -41,7 +41,9 @@ data class SeriesState(
     /** Thumbs rating of the whole show (see Thumbs); null while loading. */
     val rating: Int? = null,
     /** Quality labels ("4K", "HDR", "5.1"), read from one of the show's episodes. */
-    val labels: List<String> = emptyList()
+    val labels: List<String> = emptyList(),
+    /** Other shows that share its genres. */
+    val similar: ContentRow? = null
 )
 
 @HiltViewModel
@@ -56,12 +58,20 @@ class TvSeriesDetailsViewModel @Inject constructor(
     val state: StateFlow<SeriesState> = _state.asStateFlow()
     private var loadedId = -1
     private var seasonJob: Job? = null
+    private var loadJob: Job? = null
     private val episodeCache = HashMap<Int, List<Episode>>()
 
     fun load(seriesId: Int) {
         if (loadedId == seriesId) { refreshProgress(); return }
+        // Another show picked from More Like This reuses this page: start clean (the episode
+        // cache is keyed by season number, so the last show's episodes must not carry over).
+        if (loadedId != -1) {
+            loadJob?.cancel(); seasonJob?.cancel()
+            episodeCache.clear()
+            _state.value = SeriesState()
+        }
         loadedId = seriesId
-        viewModelScope.launch(kotlinx.coroutines.Dispatchers.Default) {
+        loadJob = viewModelScope.launch(kotlinx.coroutines.Dispatchers.Default) {
             val seriesD = async { runCatching { withTimeoutOrNull(10_000) { repo.getTvSeriesById(seriesId) } }.getOrNull() }
             val seasonsD = async { runCatching { withTimeoutOrNull(10_000) { repo.getTvSeriesSeasons(seriesId) } }.getOrNull().orEmpty() }
             val resumeD = async { findResume(seriesId) }
@@ -77,6 +87,13 @@ class TvSeriesDetailsViewModel @Inject constructor(
                 it.copy(loading = false, series = series, seasons = seasons, resume = resume, selectedSeason = initialSeason)
             }
             selectSeason(initialSeason)
+            launch {
+                val all = runCatching { withTimeoutOrNull(10_000) { repo.getTvSeries() } }.getOrNull().orEmpty()
+                val tiles = SimilarShows.pick(series, all).map { com.homeflix.tv.presentation.ui.Tiles.series(it, "sim") }
+                if (tiles.isNotEmpty() && loadedId == seriesId) {
+                    _state.update { it.copy(similar = ContentRow("similar", "More Like This", tiles)) }
+                }
+            }
             launch { previews.latestEpisodeId(seriesId)?.let { id -> _state.update { it.copy(previewEpisodeId = id) } } }
             launch {
                 val inList = async { personal.inMyList(seriesId, series = true).getOrNull() }
@@ -125,7 +142,7 @@ class TvSeriesDetailsViewModel @Inject constructor(
         seasonJob?.cancel()
         seasonJob = viewModelScope.launch(kotlinx.coroutines.Dispatchers.Default) {
             val eps = episodes(seriesId, season)
-            if (_state.value.selectedSeason != season) return@launch
+            if (_state.value.selectedSeason != season || loadedId != seriesId) return@launch
             _state.update { it.copy(episodes = row(seriesId, season, eps), episodesLoading = false) }
         }
     }

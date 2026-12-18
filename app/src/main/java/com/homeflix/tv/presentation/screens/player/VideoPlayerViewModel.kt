@@ -73,7 +73,8 @@ class VideoPlayerViewModel @Inject constructor(
     private val progressStore: PlaybackProgressStore,
     private val previewPlayer: PreviewPlayer,
     @ApplicationScope private val appScope: CoroutineScope,
-    private val castController: com.homeflix.tv.cast.CastController
+    private val castController: com.homeflix.tv.cast.CastController,
+    private val subtitleSettings: SubtitleSettings
 ) : ViewModel(), com.homeflix.tv.cast.CastTarget {
 
     private val _ui = MutableStateFlow(PlayerUiState())
@@ -483,6 +484,11 @@ class VideoPlayerViewModel @Inject constructor(
         }
         trackSelector.parameters = builder.build()
     }
+
+    /** Subtitle size (Small / Medium / Large), the same for every title on this TV. */
+    val subtitleSize: StateFlow<SubtitleSize> = subtitleSettings.size
+
+    fun setSubtitleSize(size: SubtitleSize) = subtitleSettings.setSize(size)
 
     fun toggleMyList() {
         val inList = _ui.value.inMyList ?: return
