@@ -248,9 +248,14 @@ private fun BrowseShell(
             ShellTab.HOME -> {
                 val vm: HomeFeedViewModel = hiltViewModel(entry)
                 val state by vm.state.collectAsState()
+                // Notify Me on the billboard's Coming Soon slides.
+                val notifyVm: com.homeflix.tv.comingsoon.HeroNotifyViewModel = hiltViewModel(entry)
+                val notifyOn by notifyVm.on.collectAsState()
                 FeedPage(state, shell, navigator, onRetry = vm::refresh, onResumed = vm::refreshAfterReturn,
                     onLibraryVersion = vm::onLibraryVersion,
-                    onOpenSettings = { navigator.go(Screen.Settings.route) })
+                    onOpenSettings = { navigator.go(Screen.Settings.route) },
+                    heroNotifyOn = { t -> notifyOn[t.comingKey] ?: t.bell },
+                    onHeroNotify = { t -> notifyVm.toggle(t.comingKey, notifyOn[t.comingKey] ?: t.bell) })
             }
             ShellTab.SHOWS -> {
                 val vm: ShowsFeedViewModel = hiltViewModel(entry)

@@ -37,6 +37,10 @@ import androidx.compose.foundation.lazy.itemsIndexed
 import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
+import androidx.compose.runtime.withFrameNanos
+import androidx.compose.material.icons.filled.NotificationsNone
+import androidx.compose.material.icons.filled.Check
+import androidx.compose.foundation.layout.IntrinsicSize
 import androidx.compose.material.icons.filled.Info
 import androidx.compose.material.icons.filled.PlayArrow
 import androidx.compose.material3.Icon
@@ -581,7 +585,9 @@ fun HeroBillboard(
     onPlay: (Tile) -> Unit,
     onMoreInfo: (Tile) -> Unit,
     modifier: Modifier = Modifier,
-    playLabel: (Tile) -> String = { "Play" }
+    playLabel: (Tile) -> String = { "Play" },
+    notifyOn: (Tile) -> Boolean = { it.bell },
+    onNotify: (Tile) -> Unit = onMoreInfo
 ) {
     if (tiles.isEmpty()) return
     val preview = LocalPreviewPlayer.current
@@ -613,6 +619,16 @@ fun HeroBillboard(
         index = (index + 1).mod(tiles.size)
     }
 
+    // More Info goes away on a Coming Soon slide: keep focus on the first button.
+    var moreInfoFocused by remember { mutableStateOf(false) }
+    LaunchedEffect(tile.kind) {
+        if (tile.kind == TileKind.COMING && moreInfoFocused) {
+            moreInfoFocused = false
+            withFrameNanos { }
+            runCatching { playRequester.requestFocus() }
+        }
+    }
+
     val screenH = LocalConfiguration.current.screenHeightDp.dp
     Box(modifier.fillMaxWidth().height(screenH - 132.dp).clipToBounds()) {
         Crossfade(targetState = tile, animationSpec = tween(600), label = "heroArt") { t ->
@@ -637,9 +653,15 @@ fun HeroBillboard(
                         textStyle = TextStyle(color = Color.White, fontSize = 36.sp, fontWeight = FontWeight.Black,
                             lineHeight = 38.sp, shadow = Shadow(Color.Black, blurRadius = 12f))
                     )
-                    if (t.meta.isNotBlank()) {
-                        Text(t.meta, color = Tv.TextPrimary, fontSize = 13.sp, fontWeight = FontWeight.SemiBold,
-                            maxLines = 1, modifier = Modifier.padding(top = 12.dp))
+                    val coming = t.kind == TileKind.COMING
+                    if (coming) ComingSoonHeroTag(t.releaseDate, Modifier.padding(top = 14.dp))
+                    // Coming Soon: the date is in the tag, so the line keeps studio and genres.
+                    val meta = if (coming && t.releaseDate != null) {
+                        t.meta.removePrefix(t.releaseDate).trimStart(' ', '•')
+                    } else t.meta
+                    if (meta.isNotBlank()) {
+                        Text(meta, color = Tv.TextPrimary, fontSize = 13.sp, fontWeight = FontWeight.SemiBold,
+                            maxLines = 1, modifier = Modifier.padding(top = if (coming) 8.dp else 12.dp))
                     }
                     Text(t.description.orEmpty(), color = Tv.TextSecondary, fontSize = 14.sp, lineHeight = 19.sp,
                         maxLines = 3, minLines = 3, overflow = TextOverflow.Ellipsis, modifier = Modifier.padding(top = 6.dp))
@@ -650,8 +672,17 @@ fun HeroBillboard(
                 verticalAlignment = Alignment.CenterVertically,
                 modifier = Modifier.padding(top = 14.dp)
             ) {
-                PillButton(playLabel(tile), { onPlay(tile) }, icon = Icons.Filled.PlayArrow, focusRequester = playRequester)
-                PillButton("More Info", { onMoreInfo(tile) }, icon = Icons.Filled.Info)
+                if (tile.kind == TileKind.COMING) {
+                    // Coming Soon slides: only Notify Me, on the same focus target as Play.
+                    val on = notifyOn(tile)
+                    PillButton(if (on) "We'll Notify You" else "Notify Me", { onNotify(tile) },
+                        icon = if (on) Icons.Filled.Check else Icons.Filled.NotificationsNone,
+                        focusRequester = playRequester)
+                } else {
+                    PillButton(playLabel(tile), { onPlay(tile) }, icon = Icons.Filled.PlayArrow, focusRequester = playRequester)
+                    PillButton("More Info", { onMoreInfo(tile) }, icon = Icons.Filled.Info,
+                        modifier = Modifier.onFocusChanged { moreInfoFocused = it.isFocused })
+                }
                 if (tiles.size > 1) {
                     Row(horizontalArrangement = Arrangement.spacedBy(5.dp), modifier = Modifier.padding(start = 14.dp)) {
                         tiles.indices.forEach { i ->
@@ -665,6 +696,24 @@ fun HeroBillboard(
                         }
                     }
                 }
+            }
+        }
+    }
+}
+
+/** "COMING SOON" beside a red bar (the screen saver's tag style), with the release date under it. */
+@Composable
+private fun ComingSoonHeroTag(releaseDate: String?, modifier: Modifier = Modifier) {
+    val shadow = Shadow(Color.Black.copy(alpha = 0.85f), offset = androidx.compose.ui.geometry.Offset(0f, 2f), blurRadius = 10f)
+    Row(modifier.height(IntrinsicSize.Min), verticalAlignment = Alignment.CenterVertically) {
+        Box(Modifier.width(5.dp).fillMaxHeight().background(Tv.Red))
+        Column(Modifier.padding(start = 12.dp, top = 2.dp, bottom = 2.dp)) {
+            Text("COMING SOON", maxLines = 1,
+                style = TextStyle(color = Color.White.copy(alpha = 0.92f), fontSize = 11.sp, fontWeight = FontWeight.Black,
+                    letterSpacing = 1.6.sp, shadow = shadow))
+            if (!releaseDate.isNullOrBlank()) {
+                Text(releaseDate, maxLines = 1, overflow = TextOverflow.Ellipsis,
+                    style = TextStyle(color = Color.White, fontSize = 17.sp, fontWeight = FontWeight.Bold, shadow = shadow))
             }
         }
     }
@@ -690,7 +739,9 @@ fun BrowseFeed(
     actions: TileActions,
     modifier: Modifier = Modifier,
     topInset: Dp = Tv.NavHeight,
-    heroPlayLabel: (Tile) -> String = { "Play" }
+    heroPlayLabel: (Tile) -> String = { "Play" },
+    heroNotifyOn: (Tile) -> Boolean = { it.bell },
+    onHeroNotify: ((Tile) -> Unit)? = null
 ) {
     val scope = rememberCoroutineScope()
     val heroes = remember(feed) { feed.heroList }
@@ -728,6 +779,8 @@ fun BrowseFeed(
                         onPlay = { actions.play(it) },
                         onMoreInfo = { actions.open(it) },
                         playLabel = heroPlayLabel,
+                        notifyOn = heroNotifyOn,
+                        onNotify = onHeroNotify ?: { actions.open(it) },
                         modifier = Modifier.onFocusChanged {
                             if (it.hasFocus) {
                                 onSectionFocused(0)

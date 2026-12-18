@@ -39,6 +39,8 @@ data class Tile(
     val comingKey: String? = null,
     /** Coming Soon: Notify Me is on (bell badge). */
     val bell: Boolean = false,
+    /** Coming Soon: "Friday, February 12, 2027" (the home billboard shows it). */
+    val releaseDate: String? = null,
     val rank: Int? = null
 )
 
