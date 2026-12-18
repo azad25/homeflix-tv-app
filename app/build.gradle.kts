@@ -21,15 +21,22 @@ android {
         testInstrumentationRunner = "androidx.test.runner.AndroidJUnitRunner"
     }
 
-    // Stable sideload key committed to the repo so every CI-built APK has the
-    // same signature and installs as an update over the previous one.
-    // Replace with a secret-backed keystore before publishing to a store.
+    // Stable sideload key so every APK has the same signature and installs as
+    // an update over the previous one. The keystore is never committed: CI
+    // (.github/workflows/tv-apk.yml) writes it from repository secrets. The
+    // passwords and alias come from -P properties or environment variables
+    // (HOMEFLIX_KEYSTORE_FILE, HOMEFLIX_KEYSTORE_PASSWORD, HOMEFLIX_KEY_ALIAS,
+    // HOMEFLIX_KEY_PASSWORD); local builds without them keep the old defaults.
+    fun signingValue(name: String, fallback: String): String =
+        (project.findProperty(name) as String?)?.takeIf { it.isNotBlank() }
+            ?: System.getenv(name.uppercase().replace('.', '_'))?.takeIf { it.isNotBlank() }
+            ?: fallback
     signingConfigs {
         create("sideload") {
-            storeFile = file("keystore/homeflix-sideload.jks")
-            storePassword = "homeflix"
-            keyAlias = "homeflix"
-            keyPassword = "homeflix"
+            storeFile = file(signingValue("homeflix.keystore.file", "keystore/homeflix-sideload.jks"))
+            storePassword = signingValue("homeflix.keystore.password", "homeflix")
+            keyAlias = signingValue("homeflix.key.alias", "homeflix")
+            keyPassword = signingValue("homeflix.key.password", "homeflix")
         }
     }
 

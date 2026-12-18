@@ -1,0 +1,124 @@
+# Builds the signed release APK and attaches it to a GitHub release.
+#
+# Signing uses four repository secrets (Settings > Secrets and variables >
+# Actions): KEYSTORE_BASE64 (the .jks, base64), KEYSTORE_PASSWORD, KEY_ALIAS,
+# KEY_PASSWORD. The keystore is written to the runner only for the build and
+# is never committed or printed.
+#
+# v5 makes a normal release "HomeFlix TV <version> (<code>)"; any other branch
+# makes a prerelease of the same name with "preview" added.
+name: TV app APK
+
+on:
+  push:
+    branches: [v5, claude/project-thread-oj17we]
+    paths-ignore: ['**.md', 'docs/**', 'screenshots/**', 'apk/**']
+  workflow_dispatch:
+
+permissions:
+  contents: write
+
+concurrency:
+  group: tv-apk-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  build:
+    runs-on: ubuntu-latest
+    timeout-minutes: 45
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: '17'
+
+      - uses: gradle/actions/setup-gradle@v4
+
+      - name: Android SDK parts
+        run: |
+          yes | "$ANDROID_HOME/cmdline-tools/latest/bin/sdkmanager" --licenses > /dev/null || true
+          "$ANDROID_HOME/cmdline-tools/latest/bin/sdkmanager" "platforms;android-36" "build-tools;36.0.0" > /dev/null
+
+      - name: Version
+        id: version
+        run: |
+          name=$(sed -n 's/^ *versionName *= *"\([^"]*\)".*/\1/p' app/build.gradle.kts | head -1)
+          code=$(sed -n 's/^ *versionCode *= *\([0-9]*\).*/\1/p' app/build.gradle.kts | head -1)
+          if [ -z "$name" ] || [ -z "$code" ]; then echo "Could not read the version from app/build.gradle.kts"; exit 1; fi
+          if [ "$GITHUB_REF_NAME" = "v5" ]; then
+            tag="tv-v$name"; title="HomeFlix TV $name ($code)"; pre=false
+          else
+            tag="tv-v$name-preview"; title="HomeFlix TV $name ($code) preview"; pre=true
+          fi
+          {
+            echo "name=$name"; echo "code=$code"; echo "tag=$tag"; echo "title=$title"; echo "pre=$pre"
+            echo "apk=HomeFlix-TV-$name-$code.apk"
+          } >> "$GITHUB_OUTPUT"
+
+      - name: Keystore
+        env:
+          KEYSTORE_BASE64: ${{ secrets.KEYSTORE_BASE64 }}
+          KEYSTORE_PASSWORD: ${{ secrets.KEYSTORE_PASSWORD }}
+          KEY_ALIAS: ${{ secrets.KEY_ALIAS }}
+          KEY_PASSWORD: ${{ secrets.KEY_PASSWORD }}
+        run: |
+          for v in KEYSTORE_BASE64 KEYSTORE_PASSWORD KEY_ALIAS KEY_PASSWORD; do
+            if [ -z "${!v}" ]; then echo "Repository secret $v is missing"; exit 1; fi
+          done
+          mkdir -p app/keystore
+          printf '%s' "$KEYSTORE_BASE64" | tr -d ' \r\n' | base64 -d > app/keystore/homeflix-sideload.jks
+          chmod 600 app/keystore/homeflix-sideload.jks
+          if [ ! -s app/keystore/homeflix-sideload.jks ]; then echo "KEYSTORE_BASE64 did not decode to a keystore"; exit 1; fi
+
+      - name: Build signed APK
+        env:
+          HOMEFLIX_KEYSTORE_FILE: keystore/homeflix-sideload.jks
+          HOMEFLIX_KEYSTORE_PASSWORD: ${{ secrets.KEYSTORE_PASSWORD }}
+          HOMEFLIX_KEY_ALIAS: ${{ secrets.KEY_ALIAS }}
+          HOMEFLIX_KEY_PASSWORD: ${{ secrets.KEY_PASSWORD }}
+        run: ./gradlew --no-daemon assembleRelease
+
+      - name: Check signature
+        id: sign
+        run: |
+          apk=app/build/outputs/apk/release/app-release.apk
+          test -f "$apk"
+          signer=$(ls -d "$ANDROID_HOME"/build-tools/*/ | sort -V | tail -1)apksigner
+          "$signer" verify --print-certs "$apk" | tee certs.txt
+          sha=$(sed -n 's/.*certificate SHA-256 digest: //p' certs.txt | head -1)
+          echo "sha=$sha" >> "$GITHUB_OUTPUT"
+          cp "$apk" "${{ steps.version.outputs.apk }}"
+
+      - name: Remove keystore
+        if: always()
+        run: rm -f app/keystore/homeflix-sideload.jks
+
+      - uses: actions/upload-artifact@v4
+        with:
+          name: ${{ steps.version.outputs.apk }}
+          path: ${{ steps.version.outputs.apk }}
+          retention-days: 30
+
+      - name: Release
+        env:
+          GH_TOKEN: ${{ github.token }}
+          TAG: ${{ steps.version.outputs.tag }}
+          TITLE: ${{ steps.version.outputs.title }}
+          PRE: ${{ steps.version.outputs.pre }}
+          APK: ${{ steps.version.outputs.apk }}
+          SHA256: ${{ steps.sign.outputs.sha }}
+        run: |
+          notes="Signed release APK built from ${GITHUB_REF_NAME} at ${GITHUB_SHA:0:7}.
+
+          Install it over the current app (same signing key, so your settings stay).
+          Signing certificate SHA-256: ${SHA256}"
+          if gh release view "$TAG" > /dev/null 2>&1; then
+            gh release upload "$TAG" "$APK" --clobber
+            gh release edit "$TAG" --title "$TITLE" --notes "$notes" --prerelease="$PRE"
+          else
+            flags=()
+            if [ "$PRE" = "true" ]; then flags+=(--prerelease); else flags+=(--latest); fi
+            gh release create "$TAG" "$APK" --target "$GITHUB_SHA" --title "$TITLE" --notes "$notes" "${flags[@]}"
+          fi
