@@ -86,6 +86,10 @@ interface HomeFlixApiService {
     
     @GET("media/{id}/audio")
     suspend fun getAudioTracks(@Path("id") id: String): Response<List<AudioTrackDto>>
+
+    /** Intro / recap / credits times for Skip Intro and the Next Episode countdown. */
+    @GET("media/{id}/segments")
+    suspend fun getSegments(@Path("id") id: String, @Query("duration") durationSec: Long?): Response<SegmentsDto>
     
     @GET("media/{mediaId}/subtitles/{trackId}/file")
     suspend fun getSubtitleFile(

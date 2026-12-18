@@ -108,6 +108,7 @@ class VideoPlayerViewModel @Inject constructor(
                             durationMs = player.duration.takeIf { d -> d > 0 } ?: it.durationMs
                         )
                     }
+                    fetchSegments()
                 }
                 Player.STATE_ENDED -> onEnded()
                 Player.STATE_IDLE -> Unit
@@ -157,6 +158,7 @@ class VideoPlayerViewModel @Inject constructor(
     private var stoppedPositionMs = -1L
     private var resumePlayingOnStart = true
     private var endedHandled = false
+    private var segmentsFor = -1
     private var tickerJob: Job? = null
 
     private fun buildPlayer(): ExoPlayer {
@@ -379,12 +381,47 @@ class VideoPlayerViewModel @Inject constructor(
         reportCast()
     }
 
+    // ---------------------------------------------------------------- skip intro / next episode
+
+    /**
+     * Intro and credits times (docs/SKIP_INTRO.md on the server), once per
+     * episode, after the real running time is known: the server checks the
+     * times belong to this cut. No answer means no Skip button and the Next
+     * Episode badge in the last 10 seconds.
+     */
+    private fun fetchSegments() {
+        val media = _ui.value.media ?: return
+        // A live HLS transcode reports only what is ready so far, so use the
+        // library's running time there.
+        val dur = if (isHls && media.duration > 60) media.duration * 1000L else player.duration
+        if (media.type != MediaType.EPISODE || segmentsFor == mediaId || dur < 60_000) return
+        segmentsFor = mediaId
+        val id = mediaId
+        viewModelScope.launch {
+            val dto = runCatching {
+                withTimeoutOrNull(20_000) { api.getSegments(id.toString(), dur / 1000).body() }
+            }.getOrNull()
+            if (mediaId == id) _ui.update { it.copy(segments = Segments.from(dto, dur)) }
+        }
+    }
+
+    /** Jump past the intro, recap or credits. */
+    fun skipTo(toMs: Long) {
+        seekTo(toMs)
+        if (!player.playWhenReady) player.play()
+    }
+
+    /** Back (or Cancel) on the Next Episode badge: no countdown, no autoplay for this episode. */
+    fun dismissNext() {
+        _ui.update { it.copy(nextDismissed = true) }
+    }
+
     private fun onEnded() {
         if (endedHandled) return
         endedHandled = true
         val dur = player.duration.takeIf { it > 0 } ?: _ui.value.durationMs
         progressStore.save(mediaId, dur, dur)
-        val next = _ui.value.nextEpisode
+        val next = _ui.value.nextEpisode?.takeIf { !_ui.value.nextDismissed }
         viewModelScope.launch { _events.emit(if (next != null) PlayerEvent.PlayNext(next.id) else PlayerEvent.Close) }
     }
 
@@ -670,7 +707,11 @@ data class PlayerUiState(
     val textTracks: List<TrackOption> = emptyList(),
     val nextEpisode: Episode? = null,
     val nextEpisodeLabel: String? = null,
-    val inMyList: Boolean? = null
+    val inMyList: Boolean? = null,
+    /** Intro / recap / credits times for Skip Intro and the Next Episode countdown. */
+    val segments: Segments = Segments.NONE,
+    /** The viewer cancelled the Next Episode countdown for this episode. */
+    val nextDismissed: Boolean = false
 ) {
     val textSummary: String
         get() {

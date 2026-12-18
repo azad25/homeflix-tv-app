@@ -64,6 +64,11 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
 import androidx.compose.runtime.withFrameNanos
+import androidx.compose.animation.core.animateFloatAsState
+import androidx.compose.animation.core.LinearEasing
+import androidx.compose.ui.draw.drawBehind
+import androidx.compose.ui.geometry.Size
+import androidx.compose.runtime.SideEffect
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
@@ -238,13 +243,24 @@ fun VideoPlayerScreen(
         withFrameNanos { }
         runCatching { timelineFocus.requestFocus() }
     }
-    LaunchedEffect(controlsVisible, panel, pauseScreen) {
-        if (!controlsVisible && panel == Panel.NONE) { withFrameNanos { }; runCatching { rootFocus.requestFocus() } }
+
+    // Skip Intro / Next Episode (bottom left), from the server's intro and credits times.
+    val cuePosition = rememberPosition(player, 500)
+    val cueDuration = ui.segments.durationMs.takeIf { it > 0 }
+        ?: player.duration.takeIf { it > 0 } ?: ui.durationMs
+    val cue = if (ui.phase is PlayerPhase.Ready && panel == Panel.NONE && !pauseScreen) {
+        cueAt(ui.segments, cuePosition, cueDuration, hasNext = ui.nextEpisode != null && !ui.nextDismissed)
+    } else Cue.None
+    val cueShown = cue !is Cue.None && !controlsVisible
+    // The Skip / Next button takes focus while it shows; otherwise the root does.
+    LaunchedEffect(controlsVisible, panel, pauseScreen, cueShown) {
+        if (!controlsVisible && panel == Panel.NONE && !cueShown) { withFrameNanos { }; runCatching { rootFocus.requestFocus() } }
     }
 
     BackHandler {
         when {
             panel != Panel.NONE -> { panel = Panel.NONE; showControls() }
+            cueShown && cue is Cue.Next -> vm.dismissNext()
             pauseScreen -> showControls()
             else -> exit()
         }
@@ -273,24 +289,25 @@ fun VideoPlayerScreen(
         PlayerSurface(player, subtitleSize)
 
         // Root key target while controls are hidden.
+        fun rootKey(e: androidx.compose.ui.input.key.KeyEvent): Boolean {
+            if (e.type != KeyEventType.KeyDown || ui.phase is PlayerPhase.Error) return false
+            return when (e.key.nativeKeyCode) {
+                KeyEvent.KEYCODE_DPAD_CENTER, KeyEvent.KEYCODE_ENTER, KeyEvent.KEYCODE_NUMPAD_ENTER -> {
+                    if (pauseScreen) showControls() else { vm.togglePlayPause(); showControls() }
+                    true
+                }
+                KeyEvent.KEYCODE_DPAD_LEFT -> { showControls(); scrub(-1, e.nativeKeyEvent.repeatCount); true }
+                KeyEvent.KEYCODE_DPAD_RIGHT -> { showControls(); scrub(+1, e.nativeKeyEvent.repeatCount); true }
+                KeyEvent.KEYCODE_DPAD_UP, KeyEvent.KEYCODE_DPAD_DOWN -> { showControls(); true }
+                else -> false
+            }
+        }
         Box(
             Modifier
                 .fillMaxSize()
                 .focusRequester(rootFocus)
                 .focusable()
-                .onKeyEvent { e ->
-                    if (e.type != KeyEventType.KeyDown || ui.phase is PlayerPhase.Error) return@onKeyEvent false
-                    when (e.key.nativeKeyCode) {
-                        KeyEvent.KEYCODE_DPAD_CENTER, KeyEvent.KEYCODE_ENTER, KeyEvent.KEYCODE_NUMPAD_ENTER -> {
-                            if (pauseScreen) showControls() else { vm.togglePlayPause(); showControls() }
-                            true
-                        }
-                        KeyEvent.KEYCODE_DPAD_LEFT -> { showControls(); scrub(-1, e.nativeKeyEvent.repeatCount); true }
-                        KeyEvent.KEYCODE_DPAD_RIGHT -> { showControls(); scrub(+1, e.nativeKeyEvent.repeatCount); true }
-                        KeyEvent.KEYCODE_DPAD_UP, KeyEvent.KEYCODE_DPAD_DOWN -> { showControls(); true }
-                        else -> false
-                    }
-                }
+                .onKeyEvent { e -> rootKey(e) }
         )
 
         // Buffering mid-playback: a small spinner over the picture.
@@ -325,7 +342,13 @@ fun VideoPlayerScreen(
             PauseScreen(ui)
         }
 
-        NextEpisodeCard(ui, player, visible = !controlsVisible && panel == Panel.NONE, onPlayNext = onPlayNext)
+        SegmentOverlay(
+            cue = if (cueShown) cue else Cue.None,
+            ui = ui,
+            onSkip = { vm.skipTo(it) },
+            onPlayNext = { ui.nextEpisode?.let { n -> onPlayNext(n.id) } },
+            onOtherKey = { rootKey(it) }
+        )
 
         // Audio & Subtitles: the lower half of the screen, so the picture stays in view above it.
         AnimatedVisibility(
@@ -679,31 +702,118 @@ private fun PauseScreen(ui: PlayerUiState) {
     }
 }
 
-// ----------------------------------------------------------------------------- next episode
+// ----------------------------------------------------------------------------- skip intro / next episode
 
+/**
+ * Bottom left, like Netflix: "Skip Intro" (or Recap / Credits) while that part
+ * plays, and the Next Episode badge at the credits, which counts down
+ * [NEXT_COUNTDOWN_S] seconds while the video plays and then starts the next
+ * episode. Back cancels the badge; arrows go to the normal controls.
+ */
 @Composable
-private fun NextEpisodeCard(ui: PlayerUiState, player: Player, visible: Boolean, onPlayNext: (Int) -> Unit) {
-    val next = ui.nextEpisode ?: return
-    val position = rememberPosition(player, 1_000)
-    val duration = player.duration.takeIf { it > 0 } ?: ui.durationMs
-    val show = visible && ui.phase is PlayerPhase.Ready && duration > 60_000 && duration - position in 1..25_000
+private fun SegmentOverlay(
+    cue: Cue,
+    ui: PlayerUiState,
+    onSkip: (Long) -> Unit,
+    onPlayNext: () -> Unit,
+    onOtherKey: (androidx.compose.ui.input.key.KeyEvent) -> Boolean
+) {
     val focus = remember { FocusRequester() }
-    LaunchedEffect(show) { if (show) { withFrameNanos { }; runCatching { focus.requestFocus() } } }
+    val shown = cue !is Cue.None
+    // Keep drawing the last cue while it fades out.
+    var lastCue by remember { mutableStateOf<Cue>(Cue.None) }
+    SideEffect { if (cue !is Cue.None) lastCue = cue }
+    val display = if (shown) cue else lastCue
+    // Re-focus when the kind of cue changes (Skip Intro -> Next Episode).
+    val kind = when (cue) { is Cue.Skip -> cue.label; Cue.Next -> "next"; Cue.None -> "" }
+    LaunchedEffect(kind) { if (shown) { withFrameNanos { }; runCatching { focus.requestFocus() } } }
+
+    // The countdown only runs while the video plays; one start per showing.
+    var left by remember(ui.media?.id) { mutableIntStateOf(NEXT_COUNTDOWN_S) }
+    var fired by remember(ui.media?.id) { mutableStateOf(false) }
+    val counting = cue == Cue.Next && ui.isPlaying && !fired
+    LaunchedEffect(counting) {
+        while (counting && left > 0) { delay(1_000); left-- }
+        if (counting && left <= 0 && !fired) { fired = true; onPlayNext() }
+    }
+    LaunchedEffect(cue == Cue.Next) { if (cue != Cue.Next) left = NEXT_COUNTDOWN_S }
+
+    val keys = Modifier.onPreviewKeyEvent { e ->
+        when (e.key.nativeKeyCode) {
+            KeyEvent.KEYCODE_DPAD_LEFT, KeyEvent.KEYCODE_DPAD_RIGHT,
+            KeyEvent.KEYCODE_DPAD_UP, KeyEvent.KEYCODE_DPAD_DOWN -> onOtherKey(e)
+            else -> false
+        }
+    }
+
     Box(Modifier.fillMaxSize()) {
         AnimatedVisibility(
-            visible = show,
-            enter = fadeIn(tween(300)),
+            visible = shown,
+            enter = fadeIn(tween(250)),
             exit = fadeOut(tween(200)),
-            modifier = Modifier.align(Alignment.BottomEnd).padding(48.dp)
+            modifier = Modifier.align(Alignment.BottomStart).padding(start = 48.dp, bottom = 48.dp)
         ) {
-            Column(horizontalAlignment = Alignment.End) {
-                ui.nextEpisodeLabel?.let {
-                    Text(it, color = Color.White, fontSize = 16.sp, fontWeight = FontWeight.SemiBold,
-                        modifier = Modifier.padding(bottom = 10.dp))
-                }
-                PillButton("Next Episode", { onPlayNext(next.id) }, icon = Icons.Filled.SkipNext, focusRequester = focus)
+            when (display) {
+                is Cue.Skip -> PillButton(
+                    display.label, { onSkip(display.toMs) }, modifier = keys,
+                    icon = Icons.Filled.SkipNext, focusRequester = focus
+                )
+                Cue.Next, Cue.None -> NextBadge(
+                    label = ui.nextEpisodeLabel,
+                    secondsLeft = left,
+                    counting = counting,
+                    modifier = keys,
+                    focus = focus,
+                    onClick = { if (!fired) { fired = true; onPlayNext() } }
+                )
             }
         }
+    }
+}
+
+@Composable
+private fun NextBadge(
+    label: String?,
+    secondsLeft: Int,
+    counting: Boolean,
+    modifier: Modifier,
+    focus: FocusRequester,
+    onClick: () -> Unit
+) {
+    var focused by remember { mutableStateOf(false) }
+    val fill by animateFloatAsState(
+        targetValue = 1f - secondsLeft.toFloat() / NEXT_COUNTDOWN_S,
+        animationSpec = tween(if (counting) 1_000 else 200, easing = LinearEasing),
+        label = "next-fill"
+    )
+    Column {
+        label?.let {
+            Text(it, color = Color.White, fontSize = 16.sp, fontWeight = FontWeight.SemiBold,
+                maxLines = 1, modifier = Modifier.padding(bottom = 10.dp).widthIn(max = 420.dp))
+        }
+        Box(
+            modifier
+                .focusRequester(focus)
+                .onFocusChanged { focused = it.isFocused }
+                .clip(RoundedCornerShape(6.dp))
+                .background(if (focused) Color.White else Color(0xCCFFFFFF))
+                // Countdown fill behind the text.
+                .drawBehind { drawRect(Color(0x33000000), size = Size(size.width * fill.coerceIn(0f, 1f), size.height)) }
+                .clickable(interactionSource = remember { MutableInteractionSource() }, indication = null, onClick = onClick)
+        ) {
+            Row(
+                verticalAlignment = Alignment.CenterVertically,
+                modifier = Modifier.padding(horizontal = 18.dp, vertical = 10.dp)
+            ) {
+                Icon(Icons.Filled.PlayArrow, contentDescription = null, tint = Color.Black, modifier = Modifier.size(22.dp))
+                Spacer(Modifier.width(8.dp))
+                Text(
+                    if (counting || secondsLeft < NEXT_COUNTDOWN_S) "Next Episode in $secondsLeft" else "Next Episode",
+                    color = Color.Black, fontSize = 15.sp, fontWeight = FontWeight.Bold, maxLines = 1
+                )
+            }
+        }
+        Text("Back to cancel", color = Color(0xB3FFFFFF), fontSize = 12.sp, modifier = Modifier.padding(top = 8.dp))
     }
 }
 
