@@ -74,7 +74,8 @@ class VideoPlayerViewModel @Inject constructor(
     private val previewPlayer: PreviewPlayer,
     @ApplicationScope private val appScope: CoroutineScope,
     private val castController: com.homeflix.tv.cast.CastController,
-    private val subtitleSettings: SubtitleSettings
+    private val subtitleSettings: SubtitleSettings,
+    private val okHttp: okhttp3.OkHttpClient
 ) : ViewModel(), com.homeflix.tv.cast.CastTarget {
 
     private val _ui = MutableStateFlow(PlayerUiState())
@@ -160,6 +161,9 @@ class VideoPlayerViewModel @Inject constructor(
     private var endedHandled = false
     private var segmentsFor = -1
     private var tickerJob: Job? = null
+    private var subtitleJob: Job? = null
+    /** The viewer picked a subtitle (or Off) for this title: a late file must not undo that. */
+    private var userPickedText = false
 
     private fun buildPlayer(): ExoPlayer {
         // Buffer budget follows Android TV memory guidance: ~40-60 MB on 1-2 GB
@@ -207,6 +211,8 @@ class VideoPlayerViewModel @Inject constructor(
         if (loadedFor == id) return
         loadedFor = id
         mediaId = id
+        subtitleJob?.cancel()
+        userPickedText = false
         castController.register(this)
         // The full player needs the hardware decoder: make sure no preview holds it.
         previewPlayer.hardStop()
@@ -220,7 +226,10 @@ class VideoPlayerViewModel @Inject constructor(
                     withTimeoutOrNull(8_000) { mediaRepository.getMediaById(id.toString()).first().getOrNull() }
                 }.getOrNull()
             }
-            val subsDeferred = async { fetchSubtitles(id) }
+            // The subtitle is downloaded here, not by the player: a slow first
+            // OpenSubtitles lookup on the server then can't stall or fail the
+            // video, and the file joins the player when it arrives.
+            val subsDeferred = async { pickSubtitle(id)?.let { downloadSubtitle(id, it) } }
             val decisionDeferred = async {
                 val resumeMs = when {
                     forceFromStart -> 0L
@@ -238,10 +247,14 @@ class VideoPlayerViewModel @Inject constructor(
             _ui.update { it.withMedia(media) }
             val (resumeMs, decision) = decisionDeferred.await()
             val (url, hls) = decision
-            subtitleConfigs = subsDeferred.await()
+            subtitleConfigs = listOfNotNull(withTimeoutOrNull(1_500) { subsDeferred.await() })
             streamUrl = url
             isHls = hls
             startPlayback(resumeMs, playWhenReady = true)
+            if (subtitleConfigs.isEmpty()) {
+                subtitleJob?.cancel()
+                subtitleJob = launch { subsDeferred.await()?.let { attachSubtitle(id, it) } }
+            }
 
             if (media.type == MediaType.EPISODE && media.seriesId != null) enrichEpisode(media)
             refreshMyList(media.id)
@@ -268,27 +281,85 @@ class VideoPlayerViewModel @Inject constructor(
         return absolute to (dto.strategy.equals("hls", ignoreCase = true) || absolute.contains(".m3u8"))
     }
 
-    private suspend fun fetchSubtitles(id: Int): List<MediaItem.SubtitleConfiguration> {
+    private suspend fun pickSubtitle(id: Int): SubtitleTrack? {
         val tracks: List<SubtitleTrack> = runCatching {
-            withTimeoutOrNull(2_000) { streamingRepository.getSubtitleTracks(id.toString()).first().getOrNull() }
+            withTimeoutOrNull(4_000) { streamingRepository.getSubtitleTracks(id.toString()).first().getOrNull() }
         }.getOrNull().orEmpty()
-        if (tracks.isEmpty()) return emptyList()
-        // One sidecar track (preferring English) keeps start-up fast and avoids
-        // a failing subtitle download stalling the video.
-        val pick = tracks.firstOrNull { it.language.startsWith("en", ignoreCase = true) } ?: tracks.first()
-        val mime = when (pick.format.lowercase()) {
-            "ass", "ssa" -> MimeTypes.TEXT_SSA
-            "vtt", "webvtt" -> MimeTypes.TEXT_VTT
-            else -> MimeTypes.APPLICATION_SUBRIP
-        }
-        return listOf(
-            MediaItem.SubtitleConfiguration.Builder(android.net.Uri.parse(ApiUtils.getSubtitleUrl(id, pick.id)))
+        // One sidecar track (preferring English) keeps start-up fast.
+        return tracks.firstOrNull { it.language.startsWith("en", ignoreCase = true) } ?: tracks.firstOrNull()
+    }
+
+    /**
+     * Downloads [pick] into the app's cache and returns it as a local sidecar.
+     * The server may need half a minute for a title's first OpenSubtitles
+     * lookup (it keeps going and saves the file), so busy or slow answers are
+     * asked again a few times. No match, or no answer at all, gives null.
+     */
+    private suspend fun downloadSubtitle(id: Int, pick: SubtitleTrack): MediaItem.SubtitleConfiguration? =
+        kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.IO) {
+            val ext = when (pick.format.lowercase()) {
+                "ass", "ssa" -> "ass"
+                "vtt", "webvtt" -> "vtt"
+                else -> "srt"
+            }
+            val mime = when (ext) {
+                "ass" -> MimeTypes.TEXT_SSA
+                "vtt" -> MimeTypes.TEXT_VTT
+                else -> MimeTypes.APPLICATION_SUBRIP
+            }
+            val dir = java.io.File(context.cacheDir, "subtitles").apply { mkdirs() }
+            val day = 24 * 60 * 60 * 1000L
+            dir.listFiles()?.forEach { if (System.currentTimeMillis() - it.lastModified() > 2 * day) it.delete() }
+            val file = java.io.File(dir, "$id-${pick.id}.$ext")
+            val client = subtitleClient
+            val request = okhttp3.Request.Builder().url(ApiUtils.getSubtitleUrl(id, pick.id)).build()
+            var bytes: ByteArray? = null
+            for (attempt in 0 until 4) {
+                val result = runCatching {
+                    client.newCall(request).execute().use { r ->
+                        when {
+                            r.isSuccessful -> r.body?.bytes()
+                            r.code == 404 -> ByteArray(0)
+                            else -> null // 429 busy, 502, 504: the server is still on it
+                        }
+                    }
+                }.getOrNull()
+                if (result != null) { bytes = result; break }
+                delay(4_000L)
+            }
+            val data = bytes?.takeIf { it.isNotEmpty() } ?: return@withContext null
+            runCatching { file.writeBytes(data) }.getOrElse { return@withContext null }
+            MediaItem.SubtitleConfiguration.Builder(android.net.Uri.fromFile(file))
                 .setMimeType(mime)
                 .setLanguage(pick.language)
                 .setLabel(pick.title?.takeIf { it.isNotBlank() } ?: MediaFormat.languageName(pick.language))
                 .setSelectionFlags(C.SELECTION_FLAG_DEFAULT)
                 .build()
-        )
+        }
+
+    private val subtitleClient by lazy {
+        okHttp.newBuilder()
+            .readTimeout(50, java.util.concurrent.TimeUnit.SECONDS)
+            .callTimeout(55, java.util.concurrent.TimeUnit.SECONDS)
+            .build()
+    }
+
+    /**
+     * A subtitle that arrived after the video started joins it in place: same
+     * position, same play or pause. Skipped when the viewer already chose a
+     * subtitle or Off; the file is then kept for the next start.
+     */
+    private fun attachSubtitle(id: Int, config: MediaItem.SubtitleConfiguration) {
+        if (mediaId != id || streamUrl == null) return
+        subtitleConfigs = listOf(config)
+        if (userPickedText || stoppedPositionMs >= 0 || _ui.value.phase is PlayerPhase.Error) return
+        val state = player.playbackState
+        if (state == Player.STATE_IDLE || state == Player.STATE_ENDED) return
+        val position = player.currentPosition.coerceAtLeast(0)
+        val playWhenReady = player.playWhenReady
+        player.setMediaItem(buildItem(), position)
+        player.playWhenReady = playWhenReady
+        player.prepare()
     }
 
     private fun buildItem(): MediaItem {
@@ -342,8 +413,9 @@ class VideoPlayerViewModel @Inject constructor(
         val isIo = code in 2000..2999
         val isFormatOrDecoder = code in 3000..4999
 
-        // 1. A broken sidecar subtitle must never stop the movie.
-        if (isIo && subtitleConfigs.isNotEmpty()) {
+        // 1. A broken sidecar subtitle must never stop the movie. (Sidecars
+        //    are local files now, so a network error is the video's.)
+        if (isIo && subtitleConfigs.any { it.uri.scheme != "file" }) {
             subtitleConfigs = emptyList()
             startPlayback(position, playWhenReady = true)
             return
@@ -511,6 +583,7 @@ class VideoPlayerViewModel @Inject constructor(
     }
 
     fun selectText(option: TrackOption?) {
+        userPickedText = true
         val builder = trackSelector.buildUponParameters()
         if (option == null) {
             builder.setTrackTypeDisabled(C.TRACK_TYPE_TEXT, true).clearOverridesOfType(C.TRACK_TYPE_TEXT)
@@ -547,6 +620,7 @@ class VideoPlayerViewModel @Inject constructor(
         saveProgress(sync = true)
         castController.unregister(this)
         tickerJob?.cancel()
+        subtitleJob?.cancel()
         player.removeListener(listener)
         player.release()
         if (isHls) {
