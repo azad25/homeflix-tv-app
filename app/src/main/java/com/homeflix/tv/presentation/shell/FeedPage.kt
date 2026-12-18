@@ -56,7 +56,9 @@ fun FeedPage(
     onResumed: () -> Unit,
     onLibraryVersion: (String) -> Unit = {},
     onOpenSettings: (() -> Unit)? = null,
-    heroPlayLabel: (Tile) -> String = { "Play" }
+    heroPlayLabel: (Tile) -> String = { "Play" },
+    heroNotifyOn: (Tile) -> Boolean = { it.bell },
+    onHeroNotify: ((Tile) -> Unit)? = null
 ) {
     val listState = rememberLazyListState()
     val registry = rememberFocusRegistry()
@@ -131,7 +133,9 @@ fun FeedPage(
                 onSectionFocused = { activeSection = it },
                 onTileFocused = { savedFocus = it },
                 actions = actions,
-                heroPlayLabel = heroPlayLabel
+                heroPlayLabel = heroPlayLabel,
+                heroNotifyOn = heroNotifyOn,
+                onHeroNotify = onHeroNotify
             )
             state.loading -> LoadingState()
             else -> ErrorState(state.error ?: "Nothing to show", onRetry, onSettings = onOpenSettings)

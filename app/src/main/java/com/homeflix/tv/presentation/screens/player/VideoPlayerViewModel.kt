@@ -640,17 +640,25 @@ class VideoPlayerViewModel @Inject constructor(
         return out
     }
 
+    /** Subtitle tracks, named by language only (see TrackNames), never by file name. */
     private fun textOptions(tracks: Tracks): List<TrackOption> {
-        val out = mutableListOf<TrackOption>()
+        val found = mutableListOf<Triple<Int, Int, Boolean>>()
+        val infos = mutableListOf<SubtitleInfo>()
         tracks.groups.forEachIndexed { gi, group ->
             if (group.type != C.TRACK_TYPE_TEXT) return@forEachIndexed
             for (ti in 0 until group.length) {
                 val f = group.getTrackFormat(ti)
-                val name = f.label?.takeIf { it.isNotBlank() } ?: MediaFormat.languageName(f.language)
-                out += TrackOption("t$gi.$ti", name, group.isTrackSelected(ti), gi, ti)
+                found += Triple(gi, ti, group.isTrackSelected(ti))
+                infos += SubtitleInfo(
+                    language = f.language,
+                    label = f.label,
+                    forced = f.selectionFlags and C.SELECTION_FLAG_FORCED != 0,
+                    sdh = f.roleFlags and C.ROLE_FLAG_DESCRIBES_MUSIC_AND_SOUND != 0
+                )
             }
         }
-        return out
+        val names = TrackNames.subtitleNames(infos)
+        return found.mapIndexed { i, (gi, ti, selected) -> TrackOption("t$gi.$ti", names[i], selected, gi, ti) }
     }
 
     private fun PlayerUiState.withMedia(media: Media) = copy(

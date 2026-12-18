@@ -427,7 +427,9 @@ class HomeFeedBuilder(
         Rows.genreCandidates(latest, taste?.topFeatures).forEachIndexed { i, (title, tiles) ->
             p.add(20 + i, "h-genre-$title", title, tiles.map { it.copy(key = "h${title.take(3)}${it.id}") }, min = 5)
         }
-        Feed(hero = heroTiles.firstOrNull(), rows = p.rows, heroes = heroTiles)
+        // Coming Soon titles slide through the billboard too (trailer, tag, date, Notify Me).
+        val heroes = com.homeflix.tv.comingsoon.ComingSoonHome.heroMix(heroTiles, comingD.await()?.first.orEmpty())
+        Feed(hero = heroes.firstOrNull(), rows = p.rows, heroes = heroes)
     }
 }
 

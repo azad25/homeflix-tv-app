@@ -705,8 +705,8 @@ private fun PauseScreen(ui: PlayerUiState) {
 // ----------------------------------------------------------------------------- skip intro / next episode
 
 /**
- * Bottom left, like Netflix: "Skip Intro" (or Recap / Credits) while that part
- * plays, and the Next Episode badge at the credits, which counts down
+ * Like Netflix: "Skip Intro" (or Recap / Credits) bottom left while that part
+ * plays, and the Next Episode badge bottom right at the credits, which counts down
  * [NEXT_COUNTDOWN_S] seconds while the video plays and then starts the next
  * episode. Back cancels the badge; arrows go to the normal controls.
  */
@@ -751,7 +751,9 @@ private fun SegmentOverlay(
             visible = shown,
             enter = fadeIn(tween(250)),
             exit = fadeOut(tween(200)),
-            modifier = Modifier.align(Alignment.BottomStart).padding(start = 48.dp, bottom = 48.dp)
+            // Skip Intro bottom left, Next Episode bottom right.
+            modifier = if (display is Cue.Skip) Modifier.align(Alignment.BottomStart).padding(start = 48.dp, bottom = 48.dp)
+            else Modifier.align(Alignment.BottomEnd).padding(end = 48.dp, bottom = 48.dp)
         ) {
             when (display) {
                 is Cue.Skip -> PillButton(
@@ -786,7 +788,7 @@ private fun NextBadge(
         animationSpec = tween(if (counting) 1_000 else 200, easing = LinearEasing),
         label = "next-fill"
     )
-    Column {
+    Column(horizontalAlignment = Alignment.End) {
         label?.let {
             Text(it, color = Color.White, fontSize = 16.sp, fontWeight = FontWeight.SemiBold,
                 maxLines = 1, modifier = Modifier.padding(bottom = 10.dp).widthIn(max = 420.dp))

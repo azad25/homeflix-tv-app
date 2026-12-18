@@ -50,7 +50,7 @@ object HomeCards {
         }
         // Then interleave new arrivals and recommendations so the row feels fresh.
         val sources = listOf(
-            feed.heroList.map { it to labelFor(it) },
+            feed.heroList.filter { it.kind != TileKind.COMING }.map { it to labelFor(it) },
             rows["new"]?.tiles.orEmpty().map { it to labelFor(it) },
             rows["recommended"]?.tiles.orEmpty().map { it to null },
             rows["trending"]?.tiles.orEmpty().map { it to null },
