@@ -78,7 +78,13 @@ jobs:
           HOMEFLIX_KEYSTORE_PASSWORD: ${{ secrets.KEYSTORE_PASSWORD }}
           HOMEFLIX_KEY_ALIAS: ${{ secrets.KEY_ALIAS }}
           HOMEFLIX_KEY_PASSWORD: ${{ secrets.KEY_PASSWORD }}
-        run: ./gradlew --no-daemon assembleRelease
+        # Maven Central sometimes refuses a burst of downloads; try again.
+        run: |
+          for attempt in 1 2 3; do
+            if ./gradlew --no-daemon --stacktrace assembleRelease; then exit 0; fi
+            echo "Build attempt $attempt failed"; sleep 60
+          done
+          exit 1
 
       - name: Check signature
         id: sign
