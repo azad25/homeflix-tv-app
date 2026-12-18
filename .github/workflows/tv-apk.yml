@@ -81,8 +81,10 @@ jobs:
         # Maven Central sometimes refuses a burst of downloads; try again.
         run: |
           for attempt in 1 2 3; do
-            if ./gradlew --no-daemon --stacktrace assembleRelease; then exit 0; fi
-            echo "Build attempt $attempt failed"; sleep 60
+            if ./gradlew --no-daemon assembleRelease 2>&1 | tee build.log; test "${PIPESTATUS[0]}" = 0; then exit 0; fi
+            # Only download trouble is worth another try; a code error fails at once.
+            grep -q -i -E "could not resolve|could not get|could not download|status code 429|timed out" build.log || exit 1
+            echo "Build attempt $attempt failed on downloads"; sleep 60
           done
           exit 1
 

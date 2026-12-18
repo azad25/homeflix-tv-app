@@ -721,7 +721,8 @@ private fun TracksPanel(
     LaunchedEffect(Unit) { withFrameNanos { }; runCatching { first.requestFocus() } }
     BoxWithConstraints(Modifier.fillMaxWidth()) {
         // Half the screen, never less than 300dp (room for a few rows on any TV).
-        val panelHeight = maxOf((maxHeight.takeIf { it != Dp.Infinity } ?: 540.dp) * 0.5f, 300.dp)
+        val screenHeight = maxHeight.takeIf { it != Dp.Infinity } ?: 540.dp
+        val panelHeight = maxOf(screenHeight * 0.5f, 300.dp)
         Row(
             Modifier
                 .fillMaxWidth()
@@ -747,7 +748,7 @@ private fun TracksPanel(
             }
             // What the subtitles will look like (the real ones sit under this panel while it's open).
             Box(Modifier.weight(1f).fillMaxHeight().padding(top = 40.dp), contentAlignment = Alignment.TopCenter) {
-                SubtitleSample(size, screenHeight = maxHeight.takeIf { it != Dp.Infinity } ?: 540.dp)
+                SubtitleSample(size, screenHeight = screenHeight)
             }
         }
     }
