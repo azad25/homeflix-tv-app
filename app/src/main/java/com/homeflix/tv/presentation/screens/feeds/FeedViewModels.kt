@@ -244,6 +244,14 @@ internal object Rows {
 
     fun newestReleases(movies: List<Media>) = movies.sortedWith(NEWEST_RELEASE)
 
+    /**
+     * Newest arrivals first (library and ISP alike), whatever their release
+     * year: a film added today shows even if it came out years ago.
+     */
+    fun newestArrivals(movies: List<Media>) = movies.sortedWith(
+        compareByDescending<Media> { it.createdAt?.time ?: Long.MIN_VALUE }.thenByDescending { it.id }
+    )
+
     fun top10(movies: List<Media>) = movies
         .sortedWith(compareByDescending<Media> { it.viewCount }.thenByDescending { it.rating }.thenBy { it.id })
         .take(10)
@@ -408,7 +416,7 @@ class HomeFeedBuilder(
             p.add(2, "recommended", r.title ?: "Top Picks for You", lib.tiles(r, "fy"), max = 15)
         } ?: p.add(2, "recommended", "Recommended for You",
             recommendedD.await().filter { it.type == MediaType.MOVIE }.distinctBy { it.id }.map { Tiles.movie(it, "rc") })
-        p.add(4, "new", "New on HomeFlix", latest.map { Tiles.movie(it, "n") })
+        p.add(4, "new", "New on HomeFlix", Rows.newestArrivals(movies).map { Tiles.movie(it, "n") })
         // Coming Soon (not in the library, so never a duplicate): right after what's new.
         comingD.await()?.let { (comingMovies, _) ->
             p.add(4, "coming-movies", "Coming Soon: Movies", comingMovies, RowStyle.COMING, min = 1, exclusive = false)
@@ -515,6 +523,8 @@ class MoviesFeedViewModel @Inject constructor(
         }
         themed["top-picks"]?.firstOrNull()?.let { r -> p.add(1, "movies-picks", "Top Picks for You", lib.tiles(r, "mp"), max = 15) }
         p.add(3, "movies-new", "New Releases", latest.map { Tiles.movie(it, "mn") })
+        // What arrived lately but came out earlier (New Releases already took the newest films).
+        p.add(3, "movies-added", "Recently Added", Rows.newestArrivals(movies).map { Tiles.movie(it, "md") })
         themed["because"].orEmpty().take(3).forEachIndexed { i, r -> p.add(4 + i, "movies-because$i", r.title ?: "Because You Watched", lib.tiles(r, "mb$i"), min = 3) }
         themed["collection"].orEmpty().take(1).forEach { r -> p.add(7, "movies-collection", r.title ?: "Continue the Collection", lib.tiles(r, "mc"), min = 2) }
         themed["new-for-you"]?.firstOrNull()?.let { r -> p.add(8, "movies-nfy", r.title ?: "New for You", lib.tiles(r, "mnf"), min = 3) }
