@@ -99,6 +99,7 @@ fun DetailPage(
         val p = preview ?: return@LaunchedEffect
         if (atTop) p.request(previewKey, previewUrl, revealDelayMs = 1_800, dwellMs = 600, withSound = true) else p.cancel(previewKey)
     }
+    StopPreviewOnLeave(previewKey, requesting = atTop)
     val dim by animateFloatAsState(if (atTop) 0f else 0.55f, tween(Tv.ScrollMotionMs, easing = Tv.Ease), label = "dim")
     val infoAlpha by animateFloatAsState(if (atTop) 1f else 0f, tween(if (atTop) 220 else 160), label = "info")
 
