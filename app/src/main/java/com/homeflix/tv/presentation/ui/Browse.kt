@@ -157,6 +157,7 @@ fun ComingSoonTile(tile: Tile, focusKey: String, registry: FocusRegistry, onFocu
         if (focused && tile.previewUrl != null) p.request(tile.key, tile.previewUrl, revealDelayMs = 0, dwellMs = 700)
         else p.cancel(tile.key)
     }
+    StopPreviewOnLeave(tile.key, requesting = focused && tile.previewUrl != null)
     val scale by animateFloatAsState(if (focused) 1.05f else 1f, tween(Tv.FocusMotionMs, easing = Tv.Ease), label = "csScale")
     Box(
         modifier = Modifier
@@ -294,6 +295,7 @@ fun BrowseTile(
         if (settled && previewsEnabled && expandable) p.request(tile.key, previewUrl, revealDelayMs = 900)
         else p.cancel(tile.key)
     }
+    StopPreviewOnLeave(tile.key, requesting = settled && previewsEnabled && expandable)
 
     val baseW = if (style == RowStyle.LANDSCAPE) landscapeWidth(h) else posterWidth(h)
     val width by animateDpAsState(
@@ -602,6 +604,7 @@ fun HeroBillboard(
         val p = preview ?: return@LaunchedEffect
         if (active) p.request(heroKey, heroPreview, revealDelayMs = 1_800, dwellMs = 600, withSound = true) else p.cancel(heroKey)
     }
+    StopPreviewOnLeave(heroKey, requesting = active)
     // Rotation: after the trailer finishes, or ~10 s for titles without one.
     LaunchedEffect(active, heroKey, epoch, tiles.size) {
         if (!active || tiles.size < 2) return@LaunchedEffect

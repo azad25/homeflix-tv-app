@@ -100,6 +100,23 @@ fun TitleLogo(
 }
 
 /**
+ * Stops [key]'s preview when this composable leaves the screen while it is the
+ * one asking for it ([requesting]). Leaving a screen (another tab, Search, My
+ * List, a menu page) only cancels LaunchedEffects; the shared player lives on,
+ * so without this the old hero kept playing its trailer sound on the new screen.
+ * A copy of the same title elsewhere that never asked does nothing here.
+ */
+@UnstableApi
+@Composable
+fun StopPreviewOnLeave(key: String, requesting: Boolean) {
+    val preview = LocalPreviewPlayer.current ?: return
+    val asking = androidx.compose.runtime.rememberUpdatedState(requesting)
+    androidx.compose.runtime.DisposableEffect(preview, key) {
+        onDispose { if (asking.value) preview.cancel(key) }
+    }
+}
+
+/**
  * Hosts the shared preview player's video for [key]. Composes a TextureView
  * only while this key's clip is loaded and fades it in once frames are
  * actually playing — the still image underneath shows until then.
